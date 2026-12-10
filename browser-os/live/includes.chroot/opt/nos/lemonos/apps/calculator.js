@@ -21,7 +21,7 @@
 
   APPS.calculator = {
     id: 'calculator',
-    name: 'Lemon Calculator',
+    name: 'nOS Calculator',
     shortName: 'Calculator',
     icon: ICON,
     width: 340,

@@ -303,7 +303,7 @@
           'Apps published to nOS by other users. Community apps run with the same access as nOS itself — only install code you trust.'));
         const published = await fetchPublished();
         if (!published.length) {
-          disc.appendChild(UI.el('div', 'store-empty', 'Nothing published yet. Open Lemon Code, load the app template, and press Publish.'));
+          disc.appendChild(UI.el('div', 'store-empty', 'Nothing published yet. Open nOS Code, load the app template, and press Publish.'));
         } else {
           const dgrid = UI.el('div', 'store-grid');
           published.forEach((app) => {

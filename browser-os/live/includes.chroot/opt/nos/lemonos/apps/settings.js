@@ -9,6 +9,10 @@
 
   const SECTIONS = [
     { id: 'appearance', label: 'Appearance', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 14l4.5-4 3.5 3 3-3L21 15"/><circle cx="8" cy="8.5" r="1.2"/></svg>' },
+    { id: 'display', label: 'Display', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>' },
+    { id: 'sound', label: 'Sound', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9a4 4 0 0 1 0 6"/></svg>' },
+    { id: 'power', label: 'Power', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.5 6.5a8 8 0 1 0 11 0"/></svg>' },
+    { id: 'network', label: 'Network', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9a12 12 0 0 1 16 0M7 12.5a8 8 0 0 1 10 0M10 16a4 4 0 0 1 4 0"/><circle cx="12" cy="19" r="1"/></svg>' },
     { id: 'account', label: 'Account', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c1.2-3.6 4-5.4 7-5.4s5.8 1.8 7 5.4"/></svg>' },
     { id: 'storage', label: 'Storage', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>' },
     { id: 'about', label: 'About', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>' }
@@ -297,6 +301,137 @@
         });
       }
 
+      function machineSlider(label, value, onCommit, disabled) {
+        const wrap = UI.el('div', 'set-slider');
+        const l = UI.el('label', 'set-slider-label', label + ': ' + (value == null ? '—' : value + '%'));
+        const input = UI.el('input');
+        input.type = 'range';
+        input.min = '0';
+        input.max = '100';
+        input.value = String(value == null ? 50 : value);
+        input.disabled = !!disabled;
+        input.setAttribute('aria-label', label);
+        input.addEventListener('input', () => { l.textContent = label + ': ' + input.value + '%'; });
+        input.addEventListener('change', () => onCommit(Number(input.value)));
+        wrap.append(l, input);
+        return wrap;
+      }
+
+      async function renderDisplay() {
+        const b = await nosGet('/api/brightness');
+        const d = await nosGet('/api/display');
+        const p = panel;
+        p.appendChild(UI.el('h2', 'set-h', 'Display'));
+        const info = UI.el('p', 'set-hint', b && b.pct != null
+          ? 'Backlight: ' + (b.device || 'unknown')
+          : 'No backlight device found; brightness falls back to GPU gamma.');
+        p.appendChild(info);
+        p.appendChild(machineSlider('Brightness', b ? b.pct : null, async (pct) => {
+          await nosPost('/api/brightness', { pct: pct });
+          UI.toast('Brightness ' + pct + '%');
+        }, !b || b.pct == null));
+        if (d && d.outputs && d.outputs.length) {
+          const sec = block('Resolution', 'Current: ' + (d.current || 'unknown'));
+          const row = UI.el('div', 'set-row');
+          const sel = UI.el('select', 'set-select');
+          const modes = d.outputs[0].modes || [];
+          modes.forEach((m) => {
+            const o = UI.el('option', null, m);
+            o.value = m;
+            if (m === d.current) o.selected = true;
+            sel.appendChild(o);
+          });
+          const apply = UI.el('button', 'btn', 'Apply');
+          apply.type = 'button';
+          apply.addEventListener('click', async () => {
+            const r = await nosPost('/api/display', { mode: sel.value });
+            UI.toast(r && r.ok ? 'Resolution set to ' + sel.value : 'Could not change resolution');
+          });
+          row.append(sel, apply);
+          sec.appendChild(row);
+          p.appendChild(sec);
+        }
+      }
+
+      async function renderSound() {
+        const v = await nosGet('/api/volume');
+        panel.appendChild(UI.el('h2', 'set-h', 'Sound'));
+        panel.appendChild(UI.el('p', 'set-hint', v && v.backend
+          ? 'Output: ' + v.backend : 'No audio output detected.'));
+        panel.appendChild(machineSlider('Volume', v ? v.pct : null, async (pct) => {
+          await nosPost('/api/volume', { pct: pct });
+        }, !v || v.pct == null));
+        if (v && v.pct != null) {
+          const btn = UI.el('button', 'btn-ghost', v.muted ? 'Unmute' : 'Mute');
+          btn.type = 'button';
+          btn.addEventListener('click', async () => {
+            await nosPost('/api/volume', { muted: !v.muted });
+            section = 'sound'; renderMain();
+          });
+          panel.appendChild(btn);
+        }
+      }
+
+      async function renderPower() {
+        panel.appendChild(UI.el('h2', 'set-h', 'Power'));
+        const st = await nosGet('/api/status');
+        const batts = (st && st.battery && st.battery.batteries) || [];
+        if (batts.length) {
+          batts.forEach((b) => panel.appendChild(UI.el('p', 'set-hint',
+            b.name + ': ' + b.pct + '% — ' + b.status)));
+        } else {
+          panel.appendChild(UI.el('p', 'set-hint',
+            st && st.battery && st.battery.ac ? 'Running on AC power.' : 'No battery detected.'));
+        }
+        const sec = block('Session', 'Changes take effect immediately.');
+        const mk = (label, action, cls) => {
+          const b = UI.el('button', cls || 'btn-ghost', label);
+          b.type = 'button';
+          b.addEventListener('click', async () => {
+            const r = await nosPost('/api/power', { action: action });
+            if (r && r.ok) UI.toast(label + '…');
+            else UI.toast('Power action failed');
+          });
+          return b;
+        };
+        const row = UI.el('div', 'set-row');
+        row.append(mk('Suspend', 'suspend'), mk('Restart', 'reboot'), mk('Power off', 'poweroff', 'btn danger'));
+        sec.appendChild(row);
+        panel.appendChild(sec);
+      }
+
+      async function renderNetwork() {
+        const net = (await nosGet('/api/network')) || {};
+        panel.appendChild(UI.el('h2', 'set-h', 'Network'));
+        panel.appendChild(UI.el('p', 'set-hint',
+          'State: ' + (net.state || 'unknown') + ' — Wi-Fi ' + (net.wifi_on ? 'on' : 'off')));
+        const toggle = UI.el('button', 'btn-ghost', net.wifi_on ? 'Turn Wi-Fi off' : 'Turn Wi-Fi on');
+        toggle.type = 'button';
+        toggle.addEventListener('click', async () => {
+          await nosPost('/api/wifi/toggle', { on: !net.wifi_on });
+          section = 'network'; renderMain();
+        });
+        panel.appendChild(toggle);
+        const list = UI.el('div', 'set-list');
+        (net.networks || []).forEach((n) => {
+          const row = UI.el('div', 'set-row');
+          row.append(UI.el('span', null, n.ssid + '  (' + n.signal + '%)'));
+          const btn = UI.el('button', 'btn-ghost', n.active ? 'Connected' : 'Connect');
+          btn.type = 'button';
+          btn.disabled = !!n.active;
+          btn.addEventListener('click', async () => {
+            const pass = /^(--|)$/.test(n.security || '') ? '' : (window.prompt('Password for ' + n.ssid) || '');
+            const r = await nosPost('/api/wifi/connect', { ssid: n.ssid, pass: pass });
+            UI.toast(r && r.ok ? 'Connected to ' + n.ssid : 'Could not connect');
+            section = 'network'; renderMain();
+          });
+          row.appendChild(btn);
+          list.appendChild(row);
+        });
+        if (!(net.networks || []).length) list.appendChild(UI.el('p', 'set-hint', 'No networks found.'));
+        panel.appendChild(list);
+      }
+
       function renderAbout() {
         const sec = block('About');
         const dl = UI.el('dl', 'set-facts');
@@ -324,6 +459,10 @@
         panel = UI.el('div', 'app-scroll set-scroll');
         main.appendChild(panel);
         if (section === 'appearance') renderAppearance();
+        else if (section === 'display') renderDisplay();
+        else if (section === 'sound') renderSound();
+        else if (section === 'power') renderPower();
+        else if (section === 'network') renderNetwork();
         else if (section === 'account') renderAccount();
         else if (section === 'storage') renderStorage();
         else renderAbout();

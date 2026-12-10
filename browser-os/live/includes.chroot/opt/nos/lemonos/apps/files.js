@@ -149,7 +149,7 @@
     },
     async rename() {},
     async remove(item) {
-      await fetch('/api/files?path=' + encodeURIComponent(item.mpath), { method: 'DELETE' });
+      await nosDelete('/api/files?path=' + encodeURIComponent(item.mpath));
     },
     async open(item) {
       if (item.dir) {
@@ -262,6 +262,10 @@
 
       const placeList = places();
       let place = placeList[0];
+      if (win.payload && win.payload.path) {
+        const machinePlace = placeList.find((p) => p.key === 'machine');
+        if (machinePlace) { machinePlace.path = win.payload.path; place = machinePlace; }
+      }
       let items = [];
       let selected = null;
 

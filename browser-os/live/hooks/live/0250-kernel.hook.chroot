@@ -1,0 +1,22 @@
+#!/bin/sh
+# Install the nOS kernel artifact (CI) into the chroot and build its initramfs.
+set -eu
+
+if [ ! -f /os-kernel/bzImage ]; then
+  echo "nos-kernel: no custom kernel staged, keeping the Debian kernel"
+  exit 0
+fi
+
+KREL=$(cat /os-kernel/KERNELRELEASE)
+echo "nos-kernel: installing $KREL"
+
+mkdir -p "/lib/modules/$KREL"
+tar -xzf /os-kernel/modules.tar.gz -C "/lib/modules/$KREL"
+cp /os-kernel/bzImage "/boot/vmlinuz-$KREL"
+depmod "$KREL"
+update-initramfs -c -k "$KREL"
+
+test -f /usr/share/initramfs-tools/scripts/live || echo "nos-kernel: WARNING live-boot script missing from initramfs-tools"
+test -f "/boot/initrd.img-$KREL"
+echo "nos-kernel: $KREL ready ($(du -h "/boot/initrd.img-$KREL" | cut -f1) initramfs)"
+rm -rf /os-kernel

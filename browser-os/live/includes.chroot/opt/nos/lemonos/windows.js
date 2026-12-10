@@ -444,6 +444,7 @@ const WM = (() => {
   }
 
   function closeStartMenu() {
+    if (els.startFiles) els.startFiles.hidden = true;
     els.startMenu.hidden = true;
     els.startBtn.setAttribute('aria-expanded', 'false');
   }
@@ -453,8 +454,59 @@ const WM = (() => {
     else closeStartMenu();
   }
 
+  let fileSearchTimer = null;
+
+  function renderFileHits(hits, q, truncated) {
+    const box = els.startFiles;
+    if (!box) return;
+    box.textContent = '';
+    if (!q || q.length < 2) { box.hidden = true; return; }
+    const head = el('div', 'start-files-head', 'Files' + (truncated ? ' (first matches)' : ''));
+    box.appendChild(head);
+    if (!hits.length) {
+      box.appendChild(el('div', 'start-files-empty', 'No files match “' + q + '”'));
+    }
+    hits.forEach((h) => {
+      const b = el('button', 'start-file');
+      b.type = 'button';
+      const name = el('span', 'start-file-name', h.name);
+      const where = el('span', 'start-file-where', h.parent + (h.dir ? '/' : ''));
+      b.append(name, where);
+      b.addEventListener('click', () => {
+        closeStartMenu();
+        if (h.dir) WM.open('files', { path: h.path });
+        else window.open('/api/file?path=' + encodeURIComponent(h.path));
+      });
+      box.appendChild(b);
+    });
+    const web = el('button', 'start-file start-web');
+    web.type = 'button';
+    web.append(
+      el('span', 'start-file-name', 'Search the web for “' + q + '”'),
+      el('span', 'start-file-where', 'duckduckgo.com')
+    );
+    web.addEventListener('click', () => {
+      closeStartMenu();
+      nosPost('/api/launch', { app: 'browser', url: 'https://duckduckgo.com/?q=' + encodeURIComponent(q) });
+    });
+    box.appendChild(web);
+    box.hidden = false;
+  }
+
+  function searchFiles(query) {
+    const q = String(query || '').trim();
+    if (!els.startFiles) return;
+    clearTimeout(fileSearchTimer);
+    if (q.length < 2) { els.startFiles.hidden = true; return; }
+    fileSearchTimer = setTimeout(async () => {
+      const j = await nosGet('/api/search?q=' + encodeURIComponent(q) + '&limit=12');
+      renderFileHits((j && j.results) || [], q, j && j.truncated);
+    }, 200);
+  }
+
   function filterStartMenu(query) {
     const q = query.trim().toLowerCase();
+    searchFiles(query);
     let visible = 0;
     els.startGrid.querySelectorAll('.start-app').forEach((node) => {
       const match = !q || node.dataset.search.includes(q);
@@ -638,6 +690,7 @@ const WM = (() => {
     els.startMenu = $('start-menu');
     els.startGrid = $('start-grid');
     els.startSearch = $('start-search');
+    els.startFiles = $('start-files');
     els.startUserName = $('start-user-name');
     els.startUserMeta = $('start-user-meta');
     els.trayBtn = $('tray-btn');
@@ -679,8 +732,8 @@ const WM = (() => {
     const versionTag = $('lock-version');
     if (versionTag) versionTag.textContent = 'nOS ' + CONFIG.version;
 
-    document.addEventListener('lemon:signin', () => enterOS());
-    document.addEventListener('lemon:signout', () => lock());
+    document.addEventListener('nos:signin', () => enterOS());
+    document.addEventListener('nos:signout', () => lock());
 
     updateClock();
     setInterval(updateClock, 15000);

@@ -20,7 +20,7 @@
 
   CUSTOM_APPS['my-lemon-app'] = {
     id: 'my-lemon-app',
-    name: 'My Lemon App',
+    name: 'My nOS App',
     shortName: 'My App',
     icon: ICON,
     width: 640,
@@ -33,7 +33,7 @@
       const bar = UI.el('div', 'app-bar');
       const body = UI.el('div', 'app-main');
 
-      bar.appendChild(UI.el('span', 'app-bar-title', 'My Lemon App'));
+      bar.appendChild(UI.el('span', 'app-bar-title', 'My nOS App'));
       bar.appendChild(UI.el('span', 'app-status-grow'));
 
       body.appendChild(UI.el('h2', null, 'Hello, nOS'));
@@ -43,7 +43,7 @@
       body.appendChild(btn);
 
       root.appendChild(shell);
-      win.setTitle('My Lemon App');
+      win.setTitle('My nOS App');
     }
   };
 })();`;
@@ -79,7 +79,7 @@
 
   APPS.code = {
     id: 'code',
-    name: 'Lemon Code',
+    name: 'nOS Code',
     shortName: 'Code',
     icon: ICON,
     width: 920,
@@ -348,7 +348,7 @@
         let name = 'Untitled';
         let lang = 'javascript';
         if (kind === 'lemon-app') {
-          name = 'My Lemon App';
+          name = 'My nOS App';
           code = APP_TEMPLATE;
         }
         const rec = { id: UI.uid('code'), name, lang, code, updated: Date.now() };

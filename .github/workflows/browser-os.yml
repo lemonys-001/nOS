@@ -16,7 +16,63 @@ permissions:
   contents: write
 
 jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container: debian:bookworm
+    steps:
+      - name: Toolchain + Debian's own 6.1 config
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev dwarves cpio kmod \
+            ca-certificates curl xz-utils initramfs-tools linux-image-amd64 linux-config-6.1 linux-source-6.1
+      - name: Configure
+        run: |
+          set -e
+          CFG=$(ls /boot/config-* 2>/dev/null | head -1 || true)
+          if [ -z "$CFG" ]; then
+            CFG=$(ls /usr/src/linux-config-6.1/config-*amd64* 2>/dev/null | head -1 || true)
+          fi
+          test -n "$CFG" || { echo "no Debian kernel config found"; exit 1; }
+          echo "kernel config: $CFG"
+          mkdir -p /src && tar -xJf /usr/src/linux-source-6.1.tar.xz -C /src
+          cd /src/linux-source-6.1
+          case "$CFG" in
+            *.xz) xzcat "$CFG" > .config ;;
+            *.gz) zcat "$CFG" > .config ;;
+            *) cp "$CFG" .config ;;
+          esac
+          # no debuginfo (build time), no distro signing/trust file requirements
+          for opt in DEBUG_INFO DEBUG_INFO_DWARF4 DEBUG_INFO_DWARF5 DEBUG_INFO_BTF MODULE_SIG; do
+            scripts/config --disable "$opt" 2>/dev/null || true
+          done
+          scripts/config --enable MODULE_COMPRESS_NONE 2>/dev/null || true
+          scripts/config --set-str SYSTEM_TRUSTED_KEYS "" \
+            --set-str SYSTEM_REVOCATION_KEYS "" --set-str INITRAMFS_SOURCE "" \
+            --set-str LOCALVERSION "-nos"
+          make olddefconfig
+      - name: Build kernel + modules
+        run: |
+          set -e
+          cd /src/linux-source-6.1
+          make -j"$(nproc)" bzImage modules
+          KREL=$(make -s kernelrelease)
+          rm -rf /out && make modules_install INSTALL_MOD_PATH=/out
+          mkdir -p /artifact
+          cp arch/x86/boot/bzImage /artifact/
+          printf '%s\n' "$KREL" > /artifact/KERNELRELEASE
+          tar -C "/out/lib/modules/$KREL" -czf /artifact/modules.tar.gz .
+          ls -lh /artifact
+      - name: Upload kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: nOS-kernel
+          path: /artifact
+          retention-days: 30
+
   build:
+    needs: kernel
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -61,6 +117,12 @@ jobs:
           sudo dpkg -i /tmp/live-build.deb
           lb --version || true
 
+      - name: Fetch nOS kernel
+        uses: actions/download-artifact@v4
+        with:
+          name: nOS-kernel
+          path: browser-os/live/kernel
+
       - name: Build nOS browser ISO
         run: sudo -E bash browser-os/build.sh
 
@@ -91,6 +153,19 @@ jobs:
             echo "MISS session not enabled"; fail=1
           fi
           check default-target /tmp/nos-rootfs/etc/systemd/system/default.target
+          check nos-browser-gtk /tmp/nos-rootfs/usr/bin/nos-browser-gtk
+          if ls /tmp/nos-rootfs/boot/vmlinuz-*-nos >/dev/null 2>&1; then
+            echo "OK   custom kernel: $(ls /tmp/nos-rootfs/boot/vmlinuz-*-nos)"
+          else
+            echo "MISS custom kernel modules/boot entry"; fail=1
+          fi
+          KREL=$(cat browser-os/live/kernel/KERNELRELEASE 2>/dev/null || true)
+          if [ -n "$KREL" ] && cmp -s "/tmp/nOS-live-build/chroot/boot/vmlinuz-$KREL" \
+                /tmp/nOS-live-build/binary/live/vmlinuz; then
+            echo "OK   ISO boots $KREL"
+          else
+            echo "MISS ISO kernel is not the nOS build"; fail=1
+          fi
           ls -la browser-os/nOS-browser-amd64.iso
           echo "--- /etc/systemd/system in rootfs ---"
           ls -la /tmp/nos-rootfs/etc/systemd/system/ || true

@@ -1,3 +1,44 @@
+/* nOS bridge access: every machine feature goes through the host bridge.
+   The token is issued per boot and must accompany destructive requests. */
+let NOS_TOKEN = null;
+async function nosToken(force) {
+  if (!NOS_TOKEN || force) {
+    try {
+      const r = await fetch('/api/session');
+      if (r.ok) NOS_TOKEN = (await r.json()).token;
+    } catch (e) {}
+  }
+  return NOS_TOKEN;
+}
+async function nosPost(url, body) {
+  for (let i = 0; i < 2; i++) {
+    const t = await nosToken(i > 0);
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-NOS-Token': t || '' },
+      body: JSON.stringify(body || {})
+    });
+    if (r.status !== 403) return r.json().catch(() => ({}));
+  }
+  return { error: 'not authorized' };
+}
+async function nosDelete(url) {
+  for (let i = 0; i < 2; i++) {
+    const t = await nosToken(i > 0);
+    const r = await fetch(url, { method: 'DELETE', headers: { 'X-NOS-Token': t || '' } });
+    if (r.status !== 403) return r;
+  }
+  return { ok: false, status: 403 };
+}
+async function nosGet(url) {
+  try {
+    const r = await fetch(url);
+    return r.ok ? await r.json() : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 const UI = {
   esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({

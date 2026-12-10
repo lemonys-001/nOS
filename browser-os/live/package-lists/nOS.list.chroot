@@ -41,3 +41,13 @@ bluez
 grub-efi-amd64-bin
 grub-pc-bin
 rfkill
+
+# nOS browser (WebKitGTK) + shell tools
+libwebkit2gtk-4.1-0
+libgtk-3-0
+bubblewrap
+imagemagick
+scrot
+x11-apps
+xdotool
+libnotify-bin

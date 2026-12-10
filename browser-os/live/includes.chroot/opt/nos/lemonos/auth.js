@@ -157,7 +157,7 @@ const Auth = {
   signOut() {
     localStorage.removeItem(this.SESSION_KEY);
     if (this._firebase) this._firebase.auth().signOut().catch(() => {});
-    document.dispatchEvent(new CustomEvent('lemon:signout'));
+    document.dispatchEvent(new CustomEvent('nos:signout'));
   },
 
   async signUpWithEmail(email, password) {
@@ -274,7 +274,7 @@ const Auth = {
 
   _saveSession(session) {
     localStorage.setItem(this.SESSION_KEY, JSON.stringify(session));
-    document.dispatchEvent(new CustomEvent('lemon:signin', { detail: session }));
+    document.dispatchEvent(new CustomEvent('nos:signin', { detail: session }));
   }
 };
 

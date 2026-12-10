@@ -35,7 +35,7 @@
       "@id": "https://lemonyss.dpdns.org/#website",
       "url": "https://lemonyss.dpdns.org/",
       "name": "nOS",
-      "alternateName": ["Lemon OS Web Desktop", "nOS Web Desktop"],
+      "alternateName": ["nOS Web Desktop", "nOS"],
       "description": "A browser-based desktop with overlapping windows, a taskbar, built-in apps, and optional account storage.",
       "inLanguage": "en"
     },
@@ -145,9 +145,10 @@
 
   <nav class="start-menu" id="start-menu" hidden aria-label="Start menu">
     <div class="start-search">
-      <input type="search" id="start-search" placeholder="Search apps" aria-label="Search apps" spellcheck="false" autocomplete="off">
+      <input type="search" id="start-search" placeholder="Search apps, files and the web" aria-label="Search apps, files and the web" spellcheck="false" autocomplete="off">
     </div>
     <div class="start-grid" id="start-grid"></div>
+    <div class="start-files" id="start-files" hidden></div>
     <div class="start-foot">
       <div class="start-user" id="start-user-name">Guest User<small id="start-user-meta">Guest session</small></div>
       <button class="btn-ghost" type="button" data-signout>Sign out</button>
@@ -206,6 +207,7 @@
 <script src="windows.js"></script>
 <script src="apps/common.js"></script>
 <script src="apps/systray.js"></script>
+<script src="apps/shortcuts.js"></script>
 <script src="apps/embed.js"></script>
 <script src="apps/word.js"></script>
 <script src="apps/sheets.js"></script>

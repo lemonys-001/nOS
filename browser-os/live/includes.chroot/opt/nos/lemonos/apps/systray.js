@@ -76,12 +76,87 @@
     poll();
   }
 
+  let quick = { brightness: undefined, volume: undefined };
+
+  async function loadQuick() {
+    const p = [];
+    if (quick.brightness === undefined) p.push(nosGet('/api/brightness').then((j) => { if (j) quick.brightness = j; }));
+    if (quick.volume === undefined) p.push(nosGet('/api/volume').then((j) => { if (j) quick.volume = j; }));
+    await Promise.all(p);
+  }
+
+  function slider(label, pct, onInput, disabled) {
+    const wrap = document.createElement('div');
+    wrap.className = 'sys-slider';
+    const l = document.createElement('span');
+    l.className = 'sys-slider-label';
+    l.textContent = label;
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = '0';
+    input.max = '100';
+    input.value = String(pct == null ? 50 : pct);
+    input.disabled = !!disabled;
+    input.setAttribute('aria-label', label);
+    let timer = null;
+    input.addEventListener('input', () => {
+      const v = Number(input.value);
+      clearTimeout(timer);
+      timer = setTimeout(() => onInput(v), 120);
+    });
+    wrap.append(l, input);
+    return wrap;
+  }
+
+  function tile(label, hint, onclick, active) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sys-tile' + (active ? ' on' : '');
+    const t = document.createElement('strong');
+    t.textContent = label;
+    b.appendChild(t);
+    if (hint) {
+      const h = document.createElement('small');
+      h.textContent = hint;
+      b.appendChild(h);
+    }
+    b.addEventListener('click', onclick);
+    return b;
+  }
+
   function renderMenu() {
     BODY.textContent = '';
     if (!status) {
       BODY.appendChild(section('Reading system state…'));
       return;
     }
+
+    // display + sound (Chromebook quick settings)
+    BODY.appendChild(section('Display'));
+    const br = quick.brightness || {};
+    BODY.appendChild(slider('Brightness', br.pct,
+      (pct) => { quick.brightness = { ...br, pct: pct }; nosPost('/api/brightness', { pct: pct }); },
+      br.pct == null));
+    if (br.pct == null) BODY.appendChild(row('No backlight on this machine', '', null, 'muted'));
+
+    BODY.appendChild(section('Sound'));
+    const vo = quick.volume || {};
+    BODY.appendChild(slider('Volume', vo.pct,
+      (pct) => { quick.volume = { ...vo, pct: pct }; nosPost('/api/volume', { pct: pct }); },
+      vo.pct == null));
+    BODY.appendChild(row(vo.muted ? 'Unmute' : 'Mute', '', () =>
+      act('mute', async () => {
+        quick.volume = { ...vo, muted: !vo.muted };
+        return nosPost('/api/volume', { muted: !vo.muted });
+      })));
+
+    BODY.appendChild(section('Screenshots'));
+    BODY.appendChild(row('Full screen  (Ctrl+Shift+3)', '', () =>
+      act('shotfull', () => nosPost('/api/screenshot', { mode: 'full' }).then(shotDone))));
+    BODY.appendChild(row('Region  (Ctrl+Shift+4)', '', () =>
+      act('shotregion', () => nosPost('/api/screenshot', { mode: 'region' }).then(shotDone))));
+    BODY.appendChild(row('Window  (Ctrl+Shift+5)', '', () =>
+      act('shotwindow', () => nosPost('/api/screenshot', { mode: 'window' }).then(shotDone))));
 
     // power
     BODY.appendChild(section('Power'));
@@ -149,6 +224,12 @@
           act('btscan', async () => { WM.toast('Scanning…'); return post('/api/bluetooth/scan', {}); })));
       }
     }
+
+    BODY.appendChild(section('Session'));
+    BODY.appendChild(row('Lock / switch user', '', () => { close(); document.dispatchEvent(new CustomEvent('nos:signout')); }));
+    BODY.appendChild(row('Suspend', '', () => act('suspend', () => nosPost('/api/power', { action: 'suspend' }))));
+    BODY.appendChild(row('Restart', '', () => act('reboot', () => nosPost('/api/power', { action: 'reboot' }))));
+    BODY.appendChild(row('Power off', '', () => act('poweroff', () => nosPost('/api/power', { action: 'poweroff' }))));
   }
 
   function promptForPassword(n) {
@@ -157,12 +238,12 @@
     return v === null ? null : v;
   }
 
-  async function post(url, data) {
-    const r = await fetch(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data || {})
-    });
-    return r.json();
+  async function post(url, data) { return nosPost(url, data || {}); }
+
+  function shotDone(j) {
+    if (j && j.ok) WM.toast('Screenshot saved to Pictures/Screenshots');
+    else WM.toast('Screenshot failed');
+    return j;
   }
 
   function close() { MENU.hidden = true; }
@@ -180,6 +261,7 @@
     MENU.hidden = false;
     renderMenu();
     poll();
+    loadQuick().then(() => { if (!MENU.hidden) renderMenu(); });
   }
 
   document.addEventListener('click', () => { if (!MENU.hidden) close(); });

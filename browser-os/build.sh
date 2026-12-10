@@ -30,6 +30,12 @@ lb config \
 cp -a "$ROOT/live/package-lists" config/
 cp -a "$ROOT/live/includes.chroot" config/
 cp -a "$ROOT/live/hooks" config/
+# our own kernel build (CI artifact): installed into the chroot by the hook
+if [ -f "$ROOT/live/kernel/bzImage" ]; then
+  mkdir -p config/includes.chroot/os-kernel
+  cp -a "$ROOT/live/kernel/." config/includes.chroot/os-kernel/
+  echo "nOS kernel staged: $(cat "$ROOT/live/kernel/KERNELRELEASE")"
+fi
 
 # isolinux's template waits forever at the boot menu (timeout 0);
 # boot the default entry after 3 seconds instead
@@ -51,6 +57,15 @@ rm -rf "$AC" /tmp/artcraft.tar.gz
 echo "ArtCraft bundled."
 
 lb build
+
+# boot our own kernel: bootloaders point at live/vmlinuz + live/initrd.img,
+# so swapping those two files is all the ISO needs
+KREL=$(cat "$ROOT/live/kernel/KERNELRELEASE" 2>/dev/null || true)
+if [ -n "$KREL" ] && [ -f "chroot/boot/initrd.img-$KREL" ]; then
+  cp "chroot/boot/vmlinuz-$KREL" binary/live/vmlinuz
+  cp "chroot/boot/initrd.img-$KREL" binary/live/initrd.img
+  echo "nOS: ISO now boots kernel $KREL"
+fi
 
 cp live-image-amd64.hybrid.iso "$OUT"
 echo "ISO written to $OUT"

@@ -1,0 +1,29 @@
+#!/bin/sh
+# Compile nos-browser-gtk inside the chroot, then drop the build toolchain so
+# the shipped image only carries the binary and its runtime libraries.
+set -eu
+
+if [ ! -f /opt/nos/src/nos-browser-gtk.c ]; then
+  echo "nos-gtk: no source, skipping"
+  exit 0
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends \
+  gcc libc6-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+
+gcc -O2 -Wall -o /usr/bin/nos-browser-gtk /opt/nos/src/nos-browser-gtk.c \
+  $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1)
+strip /usr/bin/nos-browser-gtk
+ls -lh /usr/bin/nos-browser-gtk
+
+apt-get purge -y gcc libc6-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+apt-get autoremove -y
+# dev packages pull the runtime libs as auto deps: put them back if purged
+ldd /usr/bin/nos-browser-gtk 2>/dev/null | grep -q 'not found' && \
+  apt-get install -y --no-install-recommends libgtk-3-0 libwebkit2gtk-4.1-0 || true
+rm -rf /opt/nos/src
+apt-get clean
+
+echo "nos-gtk: browser installed"

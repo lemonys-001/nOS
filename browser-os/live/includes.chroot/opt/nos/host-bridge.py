@@ -16,6 +16,7 @@ import glob
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import threading
@@ -24,6 +25,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 
 DOCROOT = '/opt/nos'
+TOKEN = secrets.token_hex(16)
+ALLOWED_ORIGINS = ('http://127.0.0.1:8080', 'http://localhost:8080')
+XENV = {'DISPLAY': ':0', 'XAUTHORITY': '/home/nos/.Xauthority'}
+WINDOWS = []   # native apps launched from the desktop
 PORT = 8080
 READ_PREFIXES = ('/home/', '/media/', '/opt/', '/srv/', '/tmp/', '/usr/share/', '/var/', '/root/')
 DELETE_PREFIXES = ('/home/', '/media/', '/tmp/')
@@ -63,6 +68,182 @@ def run(cmd, **kw):
             p.wait()
         return subprocess.CompletedProcess(cmd, 124, out or '', err or 'timeout')
     return subprocess.CompletedProcess(cmd, p.returncode, out or '', err or '')
+
+
+def xrun(cmd, timeout=15):
+    env = dict(os.environ)
+    env.update(XENV)
+    return run(['runuser', '-u', 'nos', '--'] + cmd, env=env, timeout=timeout)
+
+
+def api_brightness():
+    for d in sorted(glob.glob('/sys/class/backlight/*')):
+        try:
+            mx = int(open(d + '/max_brightness').read().strip() or 0)
+            cur = int(open(d + '/brightness').read().strip() or 0)
+        except (OSError, ValueError):
+            continue
+        if mx:
+            return {'device': os.path.basename(d), 'pct': int(round(100.0 * cur / mx)),
+                    'max': mx}
+    return {'device': None, 'pct': None}
+
+
+def set_brightness(pct):
+    for d in sorted(glob.glob('/sys/class/backlight/*')):
+        try:
+            mx = int(open(d + '/max_brightness').read().strip() or 0)
+        except (OSError, ValueError):
+            continue
+        if not mx:
+            continue
+        pct = max(5, min(100, int(pct)))
+        with open(d + '/brightness', 'w') as f:
+            f.write(str(int(round(mx * pct / 100.0))))
+        return api_brightness()
+    # no backlight device: dim through the GPU gamma ceiling
+    pct = max(20, min(100, int(pct)))
+    outs = api_display()['outputs']
+    if outs:
+        xrun(['xrandr', '--output', outs[0]['name'], '--brightness',
+              '%.2f' % (pct / 100.0)])
+        return {'device': 'xrandr', 'pct': pct}
+    return {'device': None, 'pct': None, 'error': 'no backlight'}
+
+
+def api_volume():
+    r = run(['pactl', 'get-sink-volume', '@DEFAULT_SINK@'])
+    if r.returncode == 0:
+        m = re.search(r'(\d+)%', r.stdout or '')
+        m2 = run(['pactl', 'get-sink-mute', '@DEFAULT_SINK@'])
+        return {'pct': int(m.group(1)) if m else None,
+                'muted': 'yes' in (m2.stdout or ''), 'backend': 'pulse'}
+    r = run(['amixer', 'get', 'Master'])
+    if r.returncode == 0:
+        m = re.search(r'\[(\d+)%\]', r.stdout or '')
+        return {'pct': int(m.group(1)) if m else None,
+                'muted': '[off]' in (r.stdout or ''), 'backend': 'alsa'}
+    return {'pct': None, 'muted': False, 'backend': None}
+
+
+def set_volume(pct):
+    pct = max(0, min(150, int(pct)))
+    if run(['pactl', 'set-sink-volume', '@DEFAULT_SINK@', '%d%%' % pct]).returncode == 0:
+        return api_volume()
+    run(['amixer', '-q', 'sset', 'Master', '%d%%' % pct])
+    return api_volume()
+
+
+def api_display():
+    r = xrun(['xrandr', '--query'])
+    out = {'outputs': [], 'current': None}
+    name = None
+    for line in (r.stdout or '').splitlines():
+        if re.match(r'^\S+ connected', line):
+            name = line.split()[0]
+            m = re.search(r'(\d+x\d+)\+', line)
+            out['outputs'].append({'name': name, 'modes': []})
+            if m and not out['current']:
+                out['current'] = m.group(1)
+        elif name and re.match(r'^\s+\d+x\d+', line):
+            mode = line.split()[0]
+            if line.rstrip().endswith('*'):
+                out['current'] = mode
+            out['outputs'][-1]['modes'].append(mode)
+    return out
+
+
+def set_display(mode):
+    outs = api_display()['outputs']
+    if not outs:
+        return {'error': 'no display'}
+    r = xrun(['xrandr', '--output', outs[0]['name'], '--mode', mode])
+    return {'ok': r.returncode == 0, 'error': (r.stderr or '')[-200:]}
+
+
+SEARCH_ROOTS = ['/home', '/media', '/opt', '/srv', '/usr/share', '/var']
+SKIP_DIRS = {'node_modules', '.git', '__pycache__', '.cache', 'proc', 'sys', 'dev'}
+
+
+def api_search(q, limit=40):
+    q = (q or '').strip().lower()
+    if len(q) < 2:
+        return {'results': [], 'truncated': False}
+    hits, seen, t0 = [], 0, time.time()
+    for root in SEARCH_ROOTS:
+        for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: None):
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith('.')]
+            depth = dirpath.count('/')
+            if depth > 7:
+                dirnames[:] = []
+            for name in dirnames + filenames:
+                seen += 1
+                if q in name.lower():
+                    full = os.path.join(dirpath, name)
+                    hits.append({'name': name, 'path': full,
+                                 'dir': os.path.isdir(full),
+                                 'parent': os.path.basename(dirpath) or '/'})
+                    if len(hits) >= limit:
+                        return {'results': hits, 'truncated': True}
+            if seen > 20000 or time.time() - t0 > 2.5:
+                return {'results': hits, 'truncated': True}
+    return {'results': hits, 'truncated': False}
+
+
+def api_screenshot(mode):
+    d = '/home/nos/Pictures/Screenshots'
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, 'Screenshot-%s.png' % time.strftime('%Y%m%d-%H%M%S'))
+    cmd = ['scrot', '-o', '-q', '90']
+    if mode == 'region':
+        cmd.append('-s')
+    elif mode == 'window':
+        cmd.append('-u')
+    cmd.append(path)
+    r = xrun(cmd, timeout=60)
+    ok = os.path.exists(path)
+    if ok:
+        run(['chown', 'nos:nos', path])
+    return {'ok': ok, 'path': path if ok else None,
+            'error': None if ok else (r.stderr or 'screenshot failed')[-200:]}
+
+
+def launch_app(app_name, url):
+    targets = {
+        'browser': ['/usr/bin/nos-browser-gtk'],
+        'settings': ['/usr/bin/nos-browser-gtk', 'http://127.0.0.1:8080/lemonos/index.html#settings'],
+    }
+    base = targets.get(app_name or 'browser')
+    if not base or not os.path.exists(base[0]):
+        return {'error': 'app not installed'}
+    env = dict(os.environ)
+    env.update(XENV, NOS_START_URL=url or 'http://127.0.0.1:8080/lemonos/index.html',
+               WEBKIT_DISABLE_COMPOSITING_MODE='1')
+    p = subprocess.Popen(['runuser', '-u', 'nos', '--'] + base,
+                         env=env, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    WINDOWS.append({'pid': p.pid, 'app': app_name or 'browser', 'started': int(time.time())})
+    return {'ok': True, 'pid': p.pid}
+
+
+def api_windows():
+    live = []
+    for w in WINDOWS:
+        try:
+            os.kill(w['pid'], 0)
+            live.append(w)
+        except OSError:
+            continue
+    WINDOWS[:] = live
+    return {'windows': live}
+
+
+def close_window(pid):
+    try:
+        os.kill(int(pid), 15)
+        return {'ok': True}
+    except (OSError, ValueError) as e:
+        return {'error': str(e)}
 
 
 def api_storage():
@@ -205,7 +386,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def origin_ok(self):
+        o = self.headers.get('Origin')
+        return not o or o in ALLOWED_ORIGINS
+
+    def token_ok(self):
+        return self.headers.get('X-NOS-Token') == TOKEN
+
     def do_GET(self):
+        if not self.origin_ok():
+            return self.send_json({'error': 'bad origin'}, 403)
         t0 = time.time()
         log('GET %s start' % self.path.split('?')[0])
         try:
@@ -232,6 +422,19 @@ class Handler(BaseHTTPRequestHandler):
             bt.pop('devices', None)   # tray only needs powered/adapter; keep status fast
             return self.send_json({'battery': api_battery(), 'network': net,
                                    'bluetooth': bt, 'online': os.path.exists('/run/nm-online') or net['state'] not in ('', 'disconnected', 'asleep')})
+        if u.path == '/api/session':
+            return self.send_json({'token': TOKEN})
+        if u.path == '/api/brightness':
+            return self.send_json(api_brightness())
+        if u.path == '/api/volume':
+            return self.send_json(api_volume())
+        if u.path == '/api/display':
+            return self.send_json(api_display())
+        if u.path == '/api/search':
+            return self.send_json(api_search(qs.get('q', [''])[0],
+                                             int(qs.get('limit', ['40'])[0] or 40)))
+        if u.path == '/api/windows':
+            return self.send_json(api_windows())
         if u.path == '/api/install/status':
             return self.send_json({**{k: v for k, v in INSTALL.items()},
                                    'log': '\n'.join(INSTALL['log'][-40:])})
@@ -312,6 +515,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_DELETE(self):
+        if not self.origin_ok() or not self.token_ok():
+            return self.send_json({'error': 'unauthorized'}, 403)
         u = urlparse(self.path)
         qs = parse_qs(u.query)
         path = safe_path(qs, DELETE_PREFIXES)
@@ -327,6 +532,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'error': str(e)}, 400)
 
     def do_POST(self):
+        if not self.origin_ok() or not self.token_ok():
+            return self.send_json({'error': 'unauthorized'}, 403)
         u = urlparse(self.path)
         length = int(self.headers.get('Content-Length') or 0)
         body = {}
@@ -345,6 +552,35 @@ class Handler(BaseHTTPRequestHandler):
                 INSTALL.update(running=True, done=False, error='', log=[])
             threading.Thread(target=do_install, args=(disk,), daemon=True).start()
             return self.send_json({'ok': True})
+        if u.path == '/api/brightness':
+            return self.send_json(set_brightness(body.get('pct', 50)))
+        if u.path == '/api/volume':
+            if body.get('muted') is not None:
+                run(['pactl', 'set-sink-mute', '@DEFAULT_SINK@',
+                     '1' if body['muted'] else '0'])
+                return self.send_json(api_volume())
+            return self.send_json(set_volume(body.get('pct', 50)))
+        if u.path == '/api/display':
+            return self.send_json(set_display(body.get('mode', '')))
+        if u.path == '/api/power':
+            act = body.get('action', '')
+            if act == 'poweroff':
+                subprocess.Popen(['systemctl', 'poweroff'])
+            elif act == 'suspend':
+                subprocess.Popen(['systemctl', 'suspend'])
+            elif act == 'reboot':
+                subprocess.Popen(['systemctl', 'reboot'])
+            elif act == 'logout':
+                subprocess.Popen(['systemctl', 'restart', 'nos-session'])
+            else:
+                return self.send_json({'error': 'bad action'}, 400)
+            return self.send_json({'ok': True})
+        if u.path == '/api/screenshot':
+            return self.send_json(api_screenshot(body.get('mode', 'full')))
+        if u.path == '/api/launch':
+            return self.send_json(launch_app(body.get('app', 'browser'), body.get('url')))
+        if u.path == '/api/windows/close':
+            return self.send_json(close_window(body.get('pid')))
         if u.path == '/api/reboot':
             subprocess.Popen(['systemctl', 'reboot'])
             return self.send_json({'ok': True})
