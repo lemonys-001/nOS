@@ -11,7 +11,7 @@
 #include <string.h>
 
 #define APP_ID "os.nos.Browser"
-#define HOME_URL "http://127.0.0.1:8080/index.html"
+#define HOME_URL "http://127.0.0.1:8080/lemonos/index.html"
 
 typedef struct {
     GtkWindow *win;
@@ -23,6 +23,8 @@ typedef struct {
 } App;
 
 static App app;
+
+static void open_uri(App *a, const char *uri);
 
 static const char *home_url(void) {
     const char *u = getenv("NOS_HOME_URL");
@@ -211,8 +213,6 @@ static gboolean on_find_key(GtkWidget *w, GdkEventKey *e, gpointer d) {
     return FALSE;
 }
 
-static void open_uri(App *a, const char *uri);
-
 /* WebKit "create": target="_blank" and window.open go to a new nOS tab. */
 static GtkWidget *create_view(WebKitWebView *wv, WebKitNavigationAction *act,
                               gpointer data) {
@@ -371,7 +371,7 @@ static void activate(GtkApplication *gtkapp, gpointer user_data) {
 }
 
 int main(int argc, char **argv) {
-    GtkApplication *gtkapp = gtk_application_new(APP_ID, G_APPLICATION_FLAGS_NONE);
+    GtkApplication *gtkapp = gtk_application_new(APP_ID, G_APPLICATION_DEFAULT_FLAGS);
     g_signal_connect(gtkapp, "activate", G_CALLBACK(activate), NULL);
     int status = g_application_run(G_APPLICATION(gtkapp), argc, argv);
     g_object_unref(gtkapp);

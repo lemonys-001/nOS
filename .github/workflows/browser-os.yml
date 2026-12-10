@@ -27,7 +27,14 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev dwarves cpio kmod \
             ca-certificates curl xz-utils initramfs-tools linux-image-amd64 linux-config-6.1 linux-source-6.1
+      - name: Restore built kernel
+        id: kcache
+        uses: actions/cache@v4
+        with:
+          path: /artifact
+          key: nos-kernel-${{ hashFiles('.github/workflows/browser-os.yml') }}
       - name: Configure
+        if: steps.kcache.outputs.cache-hit != 'true'
         run: |
           set -e
           CFG=$(ls /boot/config-* 2>/dev/null | head -1 || true)
@@ -53,6 +60,7 @@ jobs:
             --set-str LOCALVERSION "-nos"
           make olddefconfig
       - name: Build kernel + modules
+        if: steps.kcache.outputs.cache-hit != 'true'
         run: |
           set -e
           cd /src/linux-source-6.1
