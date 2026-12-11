@@ -14,6 +14,20 @@ mkdir -p "/lib/modules/$KREL"
 tar -xzf /os-kernel/modules.tar.gz -C "/lib/modules/$KREL"
 cp /os-kernel/bzImage "/boot/vmlinuz-$KREL"
 depmod "$KREL"
+
+# A MODULES=most initrd over this kernel's full module tree is ~560 MB gzipped
+# and cannot unpack on a 2 GB machine. Ship only what finds and mounts the live
+# medium; the full tree stays on disk for udev after switch_root.
+echo "MODULES=dep" > /etc/initramfs-tools/conf.d/nos-live.conf
+: > /etc/initramfs-tools/modules
+for m in loop overlay squashfs isofs sr_mod cdrom ahci libahci ata_piix \
+         sd_mod usb-storage uas xhci_pci ehci_pci ohci_pci nvme nvme_core \
+         sdhci sdhci_pci mmc_core virtio_pci virtio_blk virtio_scsi \
+         virtio_net ext4 vfat nls_cp437 nls_utf8; do
+  if modinfo -k "$KREL" "$m" >/dev/null 2>&1; then
+    echo "$m" >> /etc/initramfs-tools/modules
+  fi
+done
 # initramfs-tools picks the compressor from /boot/config-<krel>; the artifact
 # ships only the image, so keep a minimal config when ours is not there
 if [ ! -f "/boot/config-$KREL" ]; then
@@ -23,5 +37,7 @@ update-initramfs -c -k "$KREL"
 
 test -f /usr/share/initramfs-tools/scripts/live || echo "nos-kernel: WARNING live-boot script missing from initramfs-tools"
 test -f "/boot/initrd.img-$KREL"
+SIZE=$(stat -c%s "/boot/initrd.img-$KREL")
+[ "$SIZE" -lt 60000000 ] || { echo "nos-kernel: initramfs too large ($SIZE bytes)"; exit 1; }
 echo "nos-kernel: $KREL ready ($(du -h "/boot/initrd.img-$KREL" | cut -f1) initramfs)"
 rm -rf /os-kernel
