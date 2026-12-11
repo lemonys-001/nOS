@@ -32,8 +32,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /artifact
-          key: nos-kernel-${{ hashFiles('.github/workflows/browser-os.yml') }}
-          restore-keys: nos-kernel-
+          key: nos-kernel-v3-${{ hashFiles('.github/workflows/browser-os.yml') }}
+          restore-keys: nos-kernel-v3-
       - name: Configure
         if: steps.kcache.outputs.cache-hit != 'true'
         run: |
@@ -51,15 +51,20 @@ jobs:
             *.gz) zcat "$CFG" > .config ;;
             *) cp "$CFG" .config ;;
           esac
-          # no debuginfo (build time), no distro signing/trust file requirements
-          for opt in DEBUG_INFO DEBUG_INFO_DWARF4 DEBUG_INFO_DWARF5 DEBUG_INFO_BTF MODULE_SIG; do
+          # DEBUG_INFO is a choice symbol: disabling it directly is a no-op, so
+          # pick NONE explicitly. Debug info bloats modules to ~1.4 GB.
+          for opt in DEBUG_INFO_DWARF4 DEBUG_INFO_DWARF5 \
+                     DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT DEBUG_INFO_BTF MODULE_SIG; do
             scripts/config --disable "$opt" 2>/dev/null || true
           done
-          scripts/config --enable MODULE_COMPRESS_NONE 2>/dev/null || true
+          scripts/config --enable DEBUG_INFO_NONE 2>/dev/null || true
+          scripts/config --enable MODULE_COMPRESS_ZSTD 2>/dev/null || true
+          scripts/config --disable MODULE_COMPRESS_NONE 2>/dev/null || true
           scripts/config --set-str SYSTEM_TRUSTED_KEYS "" \
             --set-str SYSTEM_REVOCATION_KEYS "" --set-str INITRAMFS_SOURCE "" \
             --set-str LOCALVERSION "-nos"
           make olddefconfig
+          grep -E '^CONFIG_(DEBUG_INFO|MODULE_COMPRESS)' .config || true
       - name: Build kernel + modules
         if: steps.kcache.outputs.cache-hit != 'true'
         run: |
