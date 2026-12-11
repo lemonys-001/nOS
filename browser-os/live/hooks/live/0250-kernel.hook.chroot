@@ -31,10 +31,13 @@ rm -rf "$IR"; mkdir -p "$IR"
 ROOT="$IR"
 if [ -d "$IR/main" ]; then ROOT="$IR/main"; fi
 test -e "$ROOT/init" || { echo "nos-kernel: initrd unpack lost /init"; exit 1; }
+echo "nos-kernel: initrd layout: $(ls "$ROOT" | tr '\n' ' ')"
+du -sh "$ROOT" "$ROOT/lib/modules/$KREL" 2>/dev/null || true
 for d in sound drivers/media drivers/gpu drivers/staging drivers/infiniband \
          drivers/net drivers/isdn drivers/atm net; do
   rm -rf "$ROOT/lib/modules/$KREL/kernel/$d"
 done
+du -sh "$ROOT" "$ROOT/lib/modules/$KREL" 2>/dev/null || true
 (cd "$ROOT" && find . -print0 | cpio --null -o -H newc --quiet) \
   | gzip -9 > "/boot/initrd.img-$KREL.new"
 mv "/boot/initrd.img-$KREL.new" "/boot/initrd.img-$KREL"

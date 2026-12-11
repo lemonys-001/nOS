@@ -74,6 +74,15 @@ jobs:
           printf '%s\n' "$KREL" > /artifact/KERNELRELEASE
           tar -C "/out/lib/modules/$KREL" -czf /artifact/modules.tar.gz .
           ls -lh /artifact
+      - name: Inspect kernel artifact
+        run: |
+          ls -lh /artifact
+          echo "--- uncompressed total ---"
+          tar -tvzf /artifact/modules.tar.gz | awk '{s+=$3} END {print s/1048576 " MB"}'
+          echo "--- by top dir ---"
+          tar -tvzf /artifact/modules.tar.gz \
+            | awk '{n=split($6,a,"/"); k=a[2]"/"a[3]"/"a[4]; if (k==a[2]"/"a[3]"/") k=a[2]"/"a[3]; s[k]+=$3} END {for (k in s) print s[k]/1048576, k}' \
+            | sort -rn | head -15
       - name: Upload kernel
         uses: actions/upload-artifact@v4
         with:
