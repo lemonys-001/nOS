@@ -33,6 +33,7 @@ jobs:
         with:
           path: /artifact
           key: nos-kernel-${{ hashFiles('.github/workflows/browser-os.yml') }}
+          restore-keys: nos-kernel-
       - name: Configure
         if: steps.kcache.outputs.cache-hit != 'true'
         run: |
@@ -79,8 +80,28 @@ jobs:
           path: /artifact
           retention-days: 30
 
+  gtk-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: GTK + WebKit dev packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Compile nos-browser-gtk
+        run: |
+          gcc -O2 -Wall -Werror=implicit-function-declaration \
+            -Werror=incompatible-pointer-types -Werror=int-conversion \
+            -o /tmp/nos-browser-gtk \
+            browser-os/live/includes.chroot/opt/nos/src/nos-browser-gtk.c \
+            $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1)
+          ls -lh /tmp/nos-browser-gtk
+
   build:
-    needs: kernel
+    needs: [kernel, gtk-browser]
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
