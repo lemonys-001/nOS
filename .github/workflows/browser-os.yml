@@ -70,6 +70,7 @@ jobs:
           rm -rf /out && make modules_install INSTALL_MOD_PATH=/out
           mkdir -p /artifact
           cp arch/x86/boot/bzImage /artifact/
+          cp .config "/artifact/config-$KREL"
           printf '%s\n' "$KREL" > /artifact/KERNELRELEASE
           tar -C "/out/lib/modules/$KREL" -czf /artifact/modules.tar.gz .
           ls -lh /artifact

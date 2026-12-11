@@ -14,6 +14,11 @@ mkdir -p "/lib/modules/$KREL"
 tar -xzf /os-kernel/modules.tar.gz -C "/lib/modules/$KREL"
 cp /os-kernel/bzImage "/boot/vmlinuz-$KREL"
 depmod "$KREL"
+# initramfs-tools picks the compressor from /boot/config-<krel>; the artifact
+# ships only the image, so keep a minimal config when ours is not there
+if [ ! -f "/boot/config-$KREL" ]; then
+  printf 'CONFIG_RD_GZIP=y\n' > "/boot/config-$KREL"
+fi
 update-initramfs -c -k "$KREL"
 
 test -f /usr/share/initramfs-tools/scripts/live || echo "nos-kernel: WARNING live-boot script missing from initramfs-tools"
