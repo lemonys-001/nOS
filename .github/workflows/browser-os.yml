@@ -221,7 +221,7 @@ jobs:
           rm -f serial.log /tmp/qmon.sock /tmp/nos-screen.ppm
           timeout 900 qemu-system-x86_64 -machine q35 -cpu max -m 2048 -smp 2 \
             -cdrom browser-os/nOS-browser-amd64.iso \
-            -display none -no-reboot \
+            -display none -vnc 127.0.0.1:1 -no-reboot \
             -netdev user,id=n0 -device e1000,netdev=n0 \
             -monitor unix:/tmp/qmon.sock,server,nowait \
             -serial file:serial.log &
@@ -233,6 +233,17 @@ jobs:
             sleep 6
           done
           sleep 60   # give Chromium time to render under TCG
+
+          # drive the real desktop over VNC: capture it, then press Ctrl+Shift+3
+          # which is handled by the page and must reach the bridge + scrot
+          pip install --quiet vncdotool
+          vncdo -s 127.0.0.1::5901 capture /tmp/vnc-desktop.png || true
+          vncdo -s 127.0.0.1::5901 key ctrl-shift-3 || true
+          for i in $(seq 1 30); do
+            grep -q 'Screenshot-[0-9]*.png' serial.log 2>/dev/null && break
+            sleep 5
+          done
+          vncdo -s 127.0.0.1::5901 capture /tmp/vnc-after-shot.png || true
           echo screendump /tmp/nos-screen.ppm | socat - UNIX-CONNECT:/tmp/qmon.sock || true
           sleep 3
           kill "$QPID" 2>/dev/null || true
@@ -254,6 +265,12 @@ jobs:
               print('screendump check failed:', e)
               sys.exit(1)
           PYCHECK
+          if grep -q 'Screenshot-[0-9]*.png' serial.log 2>/dev/null; then
+            echo "OK   Ctrl+Shift+3 went through page JS, bridge and scrot"
+          else
+            echo "MISS no screenshot file appeared after Ctrl+Shift+3"
+            exit 1
+          fi
 
       - name: Checksums
         run: |
@@ -277,6 +294,8 @@ jobs:
           name: nOS-boot-test
           path: |
             serial.log
+            /tmp/vnc-desktop.png
+            /tmp/vnc-after-shot.png
           retention-days: 14
           if-no-files-found: ignore
 
