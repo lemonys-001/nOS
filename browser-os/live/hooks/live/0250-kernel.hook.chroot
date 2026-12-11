@@ -16,34 +16,29 @@ cp /os-kernel/bzImage "/boot/vmlinuz-$KREL"
 depmod "$KREL"
 
 # A MODULES=most initrd over this kernel's full module tree is ~560 MB gzipped
-# and cannot unpack on a 2 GB machine. Only storage/fs modules are needed to
-# find and mount the live medium, so hold back the big subtrees while
-# initramfs-tools runs, then put them back for udev after switch_root.
-# (MODULES=dep cannot work: it needs a real root device, and this is a chroot.)
-MODDIR="/lib/modules/$KREL/kernel"
-HOLD=/tmp/nos-modhold
-mkdir -p "$HOLD"
-HELD=""
-for d in sound drivers/media drivers/gpu drivers/staging drivers/infiniband \
-         drivers/net drivers/isdn drivers/atm net drivers/char/agp; do
-  if [ -d "$MODDIR/$d" ]; then
-    b=$(echo "$d" | tr / _)
-    mv "$MODDIR/$d" "$HOLD/$b"
-    HELD="$HELD $d:$b"
-  fi
-done
-# initramfs-tools picks the compressor from /boot/config-<krel>; the artifact
-# ships only the image, so keep a minimal config when ours is not there
+# and cannot unpack on a 2 GB machine. Nothing needed to find and mount the
+# live medium lives in sound/media/gpu/net, so drop those from the built
+# initrd and repack it. (MODULES=dep cannot work: it needs a real root device.)
+echo "MODULES=most" > /etc/initramfs-tools/conf.d/nos-live.conf
 if [ ! -f "/boot/config-$KREL" ]; then
   printf 'CONFIG_RD_GZIP=y\n' > "/boot/config-$KREL"
 fi
 update-initramfs -c -k "$KREL"
-for pair in $HELD; do
-  d=${pair%%:*}; b=${pair##*:}
-  mv "$HOLD/$b" "$MODDIR/$d"
+
+IR=/tmp/nos-initrd
+rm -rf "$IR"; mkdir -p "$IR"
+(cd "$IR" && unmkinitramfs "/boot/initrd.img-$KREL" .)
+ROOT="$IR"
+if [ -d "$IR/main" ]; then ROOT="$IR/main"; fi
+test -e "$ROOT/init" || { echo "nos-kernel: initrd unpack lost /init"; exit 1; }
+for d in sound drivers/media drivers/gpu drivers/staging drivers/infiniband \
+         drivers/net drivers/isdn drivers/atm net; do
+  rm -rf "$ROOT/lib/modules/$KREL/kernel/$d"
 done
-rmdir "$HOLD" 2>/dev/null || true
-depmod "$KREL"
+(cd "$ROOT" && find . -print0 | cpio --null -o -H newc --quiet) \
+  | gzip -9 > "/boot/initrd.img-$KREL.new"
+mv "/boot/initrd.img-$KREL.new" "/boot/initrd.img-$KREL"
+rm -rf "$IR"
 
 test -f /usr/share/initramfs-tools/scripts/live || echo "nos-kernel: WARNING live-boot script missing from initramfs-tools"
 test -f "/boot/initrd.img-$KREL"
