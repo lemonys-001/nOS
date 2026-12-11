@@ -16,16 +16,20 @@ cp /os-kernel/bzImage "/boot/vmlinuz-$KREL"
 depmod "$KREL"
 
 # A MODULES=most initrd over this kernel's full module tree is ~560 MB gzipped
-# and cannot unpack on a 2 GB machine. Ship only what finds and mounts the live
-# medium; the full tree stays on disk for udev after switch_root.
-echo "MODULES=dep" > /etc/initramfs-tools/conf.d/nos-live.conf
-: > /etc/initramfs-tools/modules
-for m in loop overlay squashfs isofs sr_mod cdrom ahci libahci ata_piix \
-         sd_mod usb-storage uas xhci_pci ehci_pci ohci_pci nvme nvme_core \
-         sdhci sdhci_pci mmc_core virtio_pci virtio_blk virtio_scsi \
-         virtio_net ext4 vfat nls_cp437 nls_utf8; do
-  if modinfo -k "$KREL" "$m" >/dev/null 2>&1; then
-    echo "$m" >> /etc/initramfs-tools/modules
+# and cannot unpack on a 2 GB machine. Only storage/fs modules are needed to
+# find and mount the live medium, so hold back the big subtrees while
+# initramfs-tools runs, then put them back for udev after switch_root.
+# (MODULES=dep cannot work: it needs a real root device, and this is a chroot.)
+MODDIR="/lib/modules/$KREL/kernel"
+HOLD=/tmp/nos-modhold
+mkdir -p "$HOLD"
+HELD=""
+for d in sound drivers/media drivers/gpu drivers/staging drivers/infiniband \
+         drivers/net drivers/isdn drivers/atm net drivers/char/agp; do
+  if [ -d "$MODDIR/$d" ]; then
+    b=$(echo "$d" | tr / _)
+    mv "$MODDIR/$d" "$HOLD/$b"
+    HELD="$HELD $d:$b"
   fi
 done
 # initramfs-tools picks the compressor from /boot/config-<krel>; the artifact
@@ -34,6 +38,12 @@ if [ ! -f "/boot/config-$KREL" ]; then
   printf 'CONFIG_RD_GZIP=y\n' > "/boot/config-$KREL"
 fi
 update-initramfs -c -k "$KREL"
+for pair in $HELD; do
+  d=${pair%%:*}; b=${pair##*:}
+  mv "$HOLD/$b" "$MODDIR/$d"
+done
+rmdir "$HOLD" 2>/dev/null || true
+depmod "$KREL"
 
 test -f /usr/share/initramfs-tools/scripts/live || echo "nos-kernel: WARNING live-boot script missing from initramfs-tools"
 test -f "/boot/initrd.img-$KREL"
