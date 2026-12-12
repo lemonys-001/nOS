@@ -248,7 +248,7 @@ jobs:
           vncdo -s 127.0.0.1::5901 capture /tmp/vnc-shell.png || echo "vnc capture 2 failed"
           vncdo -s 127.0.0.1::5901 key ctrl-shift-3 || echo "vnc key failed"
           for i in $(seq 1 40); do
-            grep -q 'Screenshot-[0-9]*.png' serial.log 2>/dev/null && break
+            grep -q 'Screenshot-[0-9][0-9-]*[.]png' serial.log 2>/dev/null && break
             sleep 5
           done
           vncdo -s 127.0.0.1::5901 capture /tmp/vnc-after-shot.png || true
@@ -273,7 +273,7 @@ jobs:
               print('screendump check failed:', e)
               sys.exit(1)
           PYCHECK
-          if grep -q 'Screenshot-[0-9]*.png' serial.log 2>/dev/null; then
+          if grep -q 'Screenshot-[0-9][0-9-]*[.]png' serial.log 2>/dev/null; then
             echo "OK   screenshot written by the in-guest API test"
           else
             echo "MISS no screenshot file appeared in the serial log"
