@@ -13,6 +13,7 @@ read-only machine facts plus the disk installer:
   POST /api/reboot         reboot the machine
 """
 import glob
+import pwd
 import json
 import os
 import re
@@ -27,7 +28,8 @@ from urllib.parse import urlparse, parse_qs, unquote
 DOCROOT = '/opt/nos'
 TOKEN = secrets.token_hex(16)
 ALLOWED_ORIGINS = ('http://127.0.0.1:8080', 'http://localhost:8080')
-XENV = {'DISPLAY': ':0', 'XAUTHORITY': '/home/nos/.Xauthority'}
+XENV = {'DISPLAY': ':0', 'XAUTHORITY': '/home/nos/.Xauthority',
+        'XDG_RUNTIME_DIR': '/run/user/1000'}
 WINDOWS = []   # native apps launched from the desktop
 PORT = 8080
 READ_PREFIXES = ('/home/', '/media/', '/opt/', '/srv/', '/tmp/', '/usr/share/', '/var/', '/root/')
@@ -113,10 +115,10 @@ def set_brightness(pct):
 
 
 def api_volume():
-    r = run(['pactl', 'get-sink-volume', '@DEFAULT_SINK@'])
+    r = xrun(['pactl', 'get-sink-volume', '@DEFAULT_SINK@'])
     if r.returncode == 0:
         m = re.search(r'(\d+)%', r.stdout or '')
-        m2 = run(['pactl', 'get-sink-mute', '@DEFAULT_SINK@'])
+        m2 = xrun(['pactl', 'get-sink-mute', '@DEFAULT_SINK@'])
         return {'pct': int(m.group(1)) if m else None,
                 'muted': 'yes' in (m2.stdout or ''), 'backend': 'pulse'}
     r = run(['amixer', 'get', 'Master'])
@@ -129,7 +131,7 @@ def api_volume():
 
 def set_volume(pct):
     pct = max(0, min(150, int(pct)))
-    if run(['pactl', 'set-sink-volume', '@DEFAULT_SINK@', '%d%%' % pct]).returncode == 0:
+    if xrun(['pactl', 'set-sink-volume', '@DEFAULT_SINK@', '%d%%' % pct]).returncode == 0:
         return api_volume()
     run(['amixer', '-q', 'sset', 'Master', '%d%%' % pct])
     return api_volume()
@@ -194,6 +196,12 @@ def api_search(q, limit=40):
 def api_screenshot(mode):
     d = '/home/nos/Pictures/Screenshots'
     os.makedirs(d, exist_ok=True)
+    # created as root: hand it to the session user or scrot cannot write
+    try:
+        st = pwd.getpwnam('nos')
+        os.chown(d, st.pw_uid, st.pw_gid)
+    except (KeyError, OSError):
+        pass
     path = os.path.join(d, 'Screenshot-%s.png' % time.strftime('%Y%m%d-%H%M%S'))
     cmd = ['scrot', '-o', '-q', '90']
     if mode == 'region':
@@ -557,7 +565,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(set_brightness(body.get('pct', 50)))
         if u.path == '/api/volume':
             if body.get('muted') is not None:
-                run(['pactl', 'set-sink-mute', '@DEFAULT_SINK@',
+                xrun(['pactl', 'set-sink-mute', '@DEFAULT_SINK@',
                      '1' if body['muted'] else '0'])
                 return self.send_json(api_volume())
             return self.send_json(set_volume(body.get('pct', 50)))
