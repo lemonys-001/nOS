@@ -19,8 +19,9 @@ jobs:
             https://github.com/lemonys-001/nOS/releases/download/browser-os-latest/nOS-browser-amd64.iso
           echo "$(grep nOS-browser-amd64.iso <(curl -sL https://github.com/lemonys-001/nOS/releases/download/browser-os-latest/SHA256SUMS) | cut -d' ' -f1)  /tmp/nos.iso" | sha256sum -c -
 
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
           ACCEL=""
-          [ -e /dev/kvm ] && ACCEL="-accel kvm"
+          [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm"
           echo "accel: ${ACCEL:-tcg}"
           rm -f /tmp/qmp.sock /tmp/nos-serial.log
           setsid qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
