@@ -238,9 +238,10 @@ jobs:
           # which is handled by the page and must reach the bridge + scrot
           pip install --quiet vncdotool && echo "vncdo installed"
           vncdo -s 127.0.0.1::5901 capture /tmp/vnc-desktop.png || echo "vnc capture 1 failed"
-          # click "Continue as guest" so the desktop shell is on screen
-          vncdo -s 127.0.0.1::5901 move 640 536 click 1 || echo "vnc guest click failed"
-          sleep 15
+          # keyboard to "Continue as guest" (no coordinates to get wrong):
+          # tab Google -> email -> guest, then enter
+          vncdo -s 127.0.0.1::5901 key tab key tab key tab key enter || echo "vnc keys failed"
+          sleep 20
           vncdo -s 127.0.0.1::5901 capture /tmp/vnc-shell.png || echo "vnc capture 2 failed"
           vncdo -s 127.0.0.1::5901 key ctrl-shift-3 || echo "vnc key failed"
           for i in $(seq 1 40); do
