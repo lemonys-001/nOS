@@ -238,8 +238,12 @@ jobs:
           # which is handled by the page and must reach the bridge + scrot
           pip install --quiet vncdotool && echo "vncdo installed"
           vncdo -s 127.0.0.1::5901 capture /tmp/vnc-desktop.png || echo "vnc capture 1 failed"
+          # click "Continue as guest" so the desktop shell is on screen
+          vncdo -s 127.0.0.1::5901 move 640 546 click 1 || echo "vnc guest click failed"
+          sleep 15
+          vncdo -s 127.0.0.1::5901 capture /tmp/vnc-shell.png || echo "vnc capture 2 failed"
           vncdo -s 127.0.0.1::5901 key ctrl-shift-3 || echo "vnc key failed"
-          for i in $(seq 1 30); do
+          for i in $(seq 1 40); do
             grep -q 'Screenshot-[0-9]*.png' serial.log 2>/dev/null && break
             sleep 5
           done
@@ -295,6 +299,7 @@ jobs:
           path: |
             serial.log
             /tmp/vnc-desktop.png
+            /tmp/vnc-shell.png
             /tmp/vnc-after-shot.png
           retention-days: 14
           if-no-files-found: ignore

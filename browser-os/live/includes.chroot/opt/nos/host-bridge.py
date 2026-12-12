@@ -46,16 +46,17 @@ def log(msg):
     except OSError:
         pass
 
-def run(cmd, **kw):
+def run(cmd, timeout=15, **kw):
     # own session + killpg: dbus autolaunch children keep the pipes open, so
     # a plain timeout= on subprocess.run would block forever after the kill
+    # timeout is ours, not Popen's: Popen has no timeout argument
     try:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True, start_new_session=True, **kw)
     except FileNotFoundError:
         return subprocess.CompletedProcess(cmd, 127, '', 'tool not found')
     try:
-        out, err = p.communicate(timeout=15)
+        out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(p.pid, 9)
