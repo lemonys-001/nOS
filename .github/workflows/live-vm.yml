@@ -1,0 +1,68 @@
+name: Live VM (VNC for manual testing)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  vnc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Boot the ISO and publish it over VNC
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 noVNC websockify curl
+          curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x /tmp/cloudflared
+          curl -fL --retry 10 --retry-all-errors -o /tmp/nos.iso \
+            https://github.com/lemonys-001/nOS/releases/download/browser-os-latest/nOS-browser-amd64.iso
+          echo "$(grep nOS-browser-amd64.iso <(curl -sL https://github.com/lemonys-001/nOS/releases/download/browser-os-latest/SHA256SUMS) | cut -d' ' -f1)  /tmp/nos.iso" | sha256sum -c -
+
+          ACCEL=""
+          [ -e /dev/kvm ] && ACCEL="-accel kvm"
+          echo "accel: ${ACCEL:-tcg}"
+          rm -f /tmp/qmp.sock /tmp/nos-serial.log
+          setsid qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
+            -cdrom /tmp/nos.iso -boot d \
+            -vnc 127.0.0.1:1,password=on -display none \
+            -qmp unix:/tmp/qmp.sock,server,nowait \
+            -netdev user,id=n0 -device e1000,netdev=n0 \
+            -serial file:/tmp/nos-serial.log \
+            -daemonize -pidfile /tmp/qemu.pid
+
+          python3 - <<'PY'
+          import json, socket, time
+          s = socket.socket(socket.AF_UNIX)
+          for _ in range(50):
+              try:
+                  s.connect('/tmp/qmp.sock'); break
+              except OSError:
+                  time.sleep(1)
+          s.recv(65536)
+          s.sendall(json.dumps({'execute': 'qmp_capabilities'}).encode())
+          time.sleep(0.5); s.recv(65536)
+          s.sendall(json.dumps({'execute': 'set_password',
+                                'arguments': {'protocol': 'vnc', 'password': 'nos'}}).encode())
+          time.sleep(0.5)
+          print(s.recv(65536).decode())
+          PY
+
+          setsid websockify --web=/usr/share/novnc 6080 127.0.0.1:5901 > /tmp/websockify.log 2>&1 &
+          setsid /tmp/cloudflared tunnel --url http://localhost:6080 --no-autoupdate > /tmp/tunnel.log 2>&1 &
+          for i in $(seq 1 60); do
+            URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/tunnel.log | head -1)
+            [ -n "$URL" ] && break
+            sleep 2
+          done
+          echo "======================================================"
+          echo "VNC:  $URL/vnc.html?autoconnect=1&resize=scale"
+          echo "password: nos   (connect, type it, the desktop appears once booted)"
+          echo "======================================================"
+          echo "$URL" > /tmp/vnc-url
+
+      - name: Keep the VM alive (cancel this run to stop it)
+        run: |
+          echo "VNC: $(cat /tmp/vnc-url)/vnc.html?autoconnect=1&resize=scale  password: nos"
+          sleep 20000
+          kill "$(cat /tmp/qemu.pid)" 2>/dev/null || true
