@@ -10,9 +10,10 @@
   document.addEventListener('keydown', (e) => {
     const ctrl = e.ctrlKey || e.metaKey;
     if (ctrl && e.shiftKey) {
-      if (e.key === '3') { e.preventDefault(); shot('full', 'Screenshot'); }
-      else if (e.key === '4') { e.preventDefault(); shot('region', 'Region screenshot'); }
-      else if (e.key === '5') { e.preventDefault(); shot('window', 'Window screenshot'); }
+      // Shift makes e.key '#'/'$'/'%' on a US layout, so match the physical key
+      if (e.code === 'Digit3') { e.preventDefault(); shot('full', 'Screenshot'); }
+      else if (e.code === 'Digit4') { e.preventDefault(); shot('region', 'Region screenshot'); }
+      else if (e.code === 'Digit5') { e.preventDefault(); shot('window', 'Window screenshot'); }
       return;
     }
     // Search / Everything launcher: Search key or Alt+Space

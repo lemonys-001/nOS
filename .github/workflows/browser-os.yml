@@ -236,9 +236,9 @@ jobs:
 
           # drive the real desktop over VNC: capture it, then press Ctrl+Shift+3
           # which is handled by the page and must reach the bridge + scrot
-          pip install --quiet vncdotool
-          vncdo -s 127.0.0.1::5901 capture /tmp/vnc-desktop.png || true
-          vncdo -s 127.0.0.1::5901 key ctrl-shift-3 || true
+          pip install --quiet vncdotool && echo "vncdo installed"
+          vncdo -s 127.0.0.1::5901 capture /tmp/vnc-desktop.png || echo "vnc capture 1 failed"
+          vncdo -s 127.0.0.1::5901 key ctrl-shift-3 || echo "vnc key failed"
           for i in $(seq 1 30); do
             grep -q 'Screenshot-[0-9]*.png' serial.log 2>/dev/null && break
             sleep 5
