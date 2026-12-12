@@ -106,6 +106,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Shell-check the units CI runs inside the guest
+        run: sh browser-os/check-units.sh
+
       - name: Compile nos-browser-gtk
         run: |
           gcc -O2 -Wall -Werror=implicit-function-declaration \
