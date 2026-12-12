@@ -12,7 +12,7 @@ jobs:
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 noVNC websockify curl
+          sudo apt-get install -y -qq qemu-system-x86 novnc websockify curl
           curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
           chmod +x /tmp/cloudflared
           curl -fL --retry 10 --retry-all-errors -o /tmp/nos.iso \
