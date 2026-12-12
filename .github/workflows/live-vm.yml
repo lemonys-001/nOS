@@ -62,6 +62,13 @@ jobs:
           echo "======================================================"
           echo "$URL" > /tmp/vnc-url
 
+      - name: Publish the URL as an artifact (readable while it runs)
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-vm-url
+          path: /tmp/vnc-url
+          retention-days: 1
+
       - name: Keep the VM alive (cancel this run to stop it)
         run: |
           echo "VNC: $(cat /tmp/vnc-url)/vnc.html?autoconnect=1&resize=scale  password: nos"
