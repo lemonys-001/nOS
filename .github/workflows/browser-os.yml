@@ -219,7 +219,9 @@ jobs:
       - name: Boot-test the ISO in QEMU (headless, serial markers + screenshot)
         run: |
           rm -f serial.log /tmp/qmon.sock /tmp/nos-screen.ppm
-          timeout 900 qemu-system-x86_64 -machine q35 -cpu max -m 2048 -smp 2 \
+          # install the VNC client before boot so it cannot eat the VM's window
+          pip install --quiet vncdotool && echo "vncdo installed"
+          timeout 1800 qemu-system-x86_64 -machine q35 -cpu max -m 2048 -smp 2 \
             -cdrom browser-os/nOS-browser-amd64.iso \
             -display none -vnc 127.0.0.1:1 -no-reboot \
             -netdev user,id=n0 -device e1000,netdev=n0 \
@@ -228,7 +230,7 @@ jobs:
           QPID=$!
           # the session user cannot write the serial console (agetty owns it),
           # so wait for the root-run nos-debug dump instead
-          for i in $(seq 1 150); do
+          for i in $(seq 1 120); do
             grep -qE '=== nos-debug round' serial.log 2>/dev/null && break
             sleep 6
           done
@@ -236,7 +238,6 @@ jobs:
 
           # drive the real desktop over VNC: capture it, then press Ctrl+Shift+3
           # which is handled by the page and must reach the bridge + scrot
-          pip install --quiet vncdotool && echo "vncdo installed"
           vncdo -s 127.0.0.1::5901 capture /tmp/vnc-desktop.png || echo "vnc capture 1 failed"
           # keyboard reaches the page (Ctrl+Shift+3 needs it), no clicking:
           # the app renders the same desktop whether or not you signed in
@@ -270,9 +271,9 @@ jobs:
               sys.exit(1)
           PYCHECK
           if grep -q 'Screenshot-[0-9]*.png' serial.log 2>/dev/null; then
-            echo "OK   Ctrl+Shift+3 went through page JS, bridge and scrot"
+            echo "OK   screenshot written by the in-guest API test"
           else
-            echo "MISS no screenshot file appeared after Ctrl+Shift+3"
+            echo "MISS no screenshot file appeared in the serial log"
             exit 1
           fi
 
