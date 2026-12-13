@@ -7,8 +7,8 @@ set -eu
 DEV=${1:?usage: install.sh /dev/disk}
 LOG=/tmp/nos-install.log
 : > "$LOG"
-step() { echo "STEP: $*"; echo "STEP: $*" >> "$LOG" /dev/console; }
-say()  { echo "$*"; echo "$*" >> "$LOG" /dev/console; }
+step() { echo "STEP: $*"; echo "STEP: $*" >> "$LOG"; }
+say()  { echo "$*"; echo "$*" >> "$LOG"; }
 
 [ -b "$DEV" ] || { say "not a block device: $DEV"; exit 2; }
 
@@ -43,10 +43,12 @@ swapoff -a 2>/dev/null || true
 wipefs -a "$DEV" >/dev/null
 
 step "partitioning (1 MiB bios_grub, 512 MiB ESP, rest root)"
-parted -s "$DEV" mklabel gpt \
-  mkpart bios 1MiB 2MiB set 1 bios_grub \
-  mkpart ESP fat32 2MiB 514MiB set 2 esp \
-  mkpart root ext4 514MiB 100%
+parted -s "$DEV" mklabel gpt
+parted -s "$DEV" mkpart bios 1MiB 2MiB
+parted -s "$DEV" set 1 bios_grub on
+parted -s "$DEV" mkpart ESP fat32 2MiB 514MiB
+parted -s "$DEV" set 2 esp on
+parted -s "$DEV" mkpart root ext4 514MiB 100%
 partprobe "$DEV" 2>/dev/null || true
 udevadm settle --timeout=10 2>/dev/null || true
 for i in $(seq 1 20); do [ -b "${P}3" ] && break; sleep 1; done
