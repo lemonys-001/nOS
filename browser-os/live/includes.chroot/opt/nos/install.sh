@@ -7,8 +7,8 @@ set -eu
 DEV=${1:?usage: install.sh /dev/disk}
 LOG=/tmp/nos-install.log
 : > "$LOG"
-step() { echo "STEP: $*"; echo "STEP: $*" >> "$LOG"; }
-say()  { echo "$*"; echo "$*" >> "$LOG"; }
+step() { echo "STEP: $*"; echo "STEP: $*" >> "$LOG" /dev/console; }
+say()  { echo "$*"; echo "$*" >> "$LOG" /dev/console; }
 
 [ -b "$DEV" ] || { say "not a block device: $DEV"; exit 2; }
 
@@ -48,8 +48,9 @@ parted -s "$DEV" mklabel gpt \
   mkpart ESP fat32 2MiB 514MiB set 2 esp \
   mkpart root ext4 514MiB 100%
 partprobe "$DEV" 2>/dev/null || true
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -b "${P}3" ] && break; sleep 1; done
-[ -b "${P}3" ] || { say "partitions did not appear"; exit 8; }
+udevadm settle --timeout=10 2>/dev/null || true
+for i in $(seq 1 20); do [ -b "${P}3" ] && break; sleep 1; done
+[ -b "${P}3" ] || { parted -s "$DEV" print; say "partitions did not appear"; exit 8; }
 
 step "making filesystems"
 mkfs.vfat -F32 -n NOSESP "${P}2" >/dev/null

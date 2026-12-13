@@ -7,8 +7,6 @@ Wants=local-fs.target
 [Service]
 Type=oneshot
 ExecStart=/bin/sh /opt/nos/autoinstall.sh
-StandardOutput=journal+console
-StandardError=journal+console
 TimeoutStartSec=1800
 
 [Install]
