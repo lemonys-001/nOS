@@ -48,7 +48,7 @@ jobs:
             echo 'echo ---disks---; lsblk -o NAME,SIZE,TYPE'
             echo 'echo ---who-poweroff---; journalctl -b --no-pager | grep -iE "poweroff|shutdown|logind|power key" | tail -20'
             echo 'echo ---probe-done---'
-          } | while read -r L; do printf '%s\r' "$L" > /tmp/ser.sock 2>/dev/null || true; sleep 1; done
+          } | while read -r L; do printf '%s\r' "$L" | socat - UNIX-CONNECT:/tmp/ser.sock || true; sleep 1; done
           sleep 20
           kill "$QPID" 2>/dev/null || true
           wait "$QPID" 2>/dev/null || true
