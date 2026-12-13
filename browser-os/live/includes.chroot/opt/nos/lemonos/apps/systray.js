@@ -225,8 +225,17 @@
       }
     }
 
+    if (status.install_live) {
+      BODY.appendChild(section('Install'));
+      BODY.appendChild(row('Install nOS to this disk', '',
+        () => {
+          close();
+          WM.open('settings', { section: 'install' });
+          window.dispatchEvent(new CustomEvent('nos:settings', { detail: 'install' }));
+        }));
+    }
+
     BODY.appendChild(section('Session'));
-    BODY.appendChild(row('Lock / switch user', '', () => { close(); document.dispatchEvent(new CustomEvent('nos:signout')); }));
     BODY.appendChild(row('Suspend', '', () => act('suspend', () => nosPost('/api/power', { action: 'suspend' }))));
     BODY.appendChild(row('Restart', '', () => act('reboot', () => nosPost('/api/power', { action: 'reboot' }))));
     BODY.appendChild(row('Power off', '', () => act('poweroff', () => nosPost('/api/power', { action: 'poweroff' }))));

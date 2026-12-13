@@ -4125,3 +4125,23 @@ button {
 .br-launch-bar { display: flex; gap: 8px; margin: 12px 0 18px; }
 .br-launch-bar .br-address { flex: 1; }
 .br-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+
+.set-disk {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.set-log {
+  margin: 12px 0 0;
+  padding: 12px;
+  max-height: 220px;
+  overflow: auto;
+  background: var(--ground);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}

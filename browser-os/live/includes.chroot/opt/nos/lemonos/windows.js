@@ -635,19 +635,20 @@ const WM = (() => {
   }
 
   function showScreen(which) {
-    els.landing.hidden = which !== 'landing';
-    els.lock.hidden = which !== 'lock';
+    if (els.landing) els.landing.hidden = which !== 'landing';
+    if (els.lock) els.lock.hidden = which !== 'lock';
     els.os.hidden = which !== 'os';
     document.body.style.overflow = which === 'landing' ? '' : 'hidden';
   }
 
   function enterOS() {
     if (!Auth.isSignedIn()) {
-      showScreen('lock');
+      // signInGuest fires nos:signin, which calls enterOS again
+      Auth.signInGuest();
       return;
     }
-    els.landing.hidden = true;
-    els.lock.hidden = true;
+    if (els.landing) els.landing.hidden = true;
+    if (els.lock) els.lock.hidden = true;
     els.os.hidden = false;
     els.boot.hidden = false;
     renderUser();
@@ -665,6 +666,8 @@ const WM = (() => {
   }
 
   function lock() {
+    // there is no separate sign-in screen any more: "lock" restarts the session
+
     windows.forEach((rec) => {
       rec.state = 'closed';
       rec.el.remove();
@@ -674,7 +677,7 @@ const WM = (() => {
     els.os.classList.remove('enter');
     els.desktopIcons.innerHTML = '';
     els.taskItems.innerHTML = '';
-    showScreen('lock');
+    enterOS();
   }
 
   function init() {

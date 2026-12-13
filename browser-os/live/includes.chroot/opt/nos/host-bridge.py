@@ -32,11 +32,12 @@ XENV = {'DISPLAY': ':0', 'XAUTHORITY': '/home/nos/.Xauthority',
         'XDG_RUNTIME_DIR': '/run/user/1000'}
 WINDOWS = []   # native apps launched from the desktop
 PORT = 8080
-READ_PREFIXES = ('/home/', '/media/', '/opt/', '/srv/', '/tmp/', '/usr/share/', '/var/', '/root/')
+READ_PREFIXES = ('/home/', '/media/', '/mnt/', '/run/media/', '/opt/', '/srv/',
+                 '/tmp/', '/usr/share/', '/var/', '/root/')
 DELETE_PREFIXES = ('/home/', '/media/', '/tmp/')
 SKIP_LISTING = ('/proc', '/sys', '/dev')
 INSTALL_LOCK = threading.Lock()
-INSTALL = {'running': False, 'done': False, 'error': '', 'log': []}
+INSTALL = {'running': False, 'done': False, 'error': '', 'step': '', 'log': []}
 
 
 def log(msg):
@@ -166,6 +167,55 @@ def set_display(mode):
 
 SEARCH_ROOTS = ['/home', '/media', '/opt', '/srv', '/usr/share', '/var']
 SKIP_DIRS = {'node_modules', '.git', '__pycache__', '.cache', 'proc', 'sys', 'dev'}
+
+
+PSEUDO_FS = {'proc', 'sysfs', 'devtmpfs', 'devpts', 'tmpfs', 'cgroup', 'cgroup2',
+             'securityfs', 'pstore', 'bpf', 'debugfs', 'tracefs', 'hugetlbfs',
+             'mqueue', 'configfs', 'fusectl', 'autofs', 'efivarfs', 'binfmt_misc',
+             'ramfs', 'squashfs', 'overlay', 'nsfs', 'fuse.lxcfs', 'rpc_pipefs'}
+
+
+def _unescape_mount(field):
+    return re.sub(r'\\([0-7]{3})', lambda m: chr(int(m.group(1), 8)), field)
+
+
+def api_drives():
+    labels = {}
+    try:
+        for name in os.listdir('/dev/disk/by-label'):
+            try:
+                labels[os.path.realpath('/dev/disk/by-label/' + name)] = name
+            except OSError:
+                pass
+    except OSError:
+        pass
+    out, seen = [], set()
+    try:
+        mounts = open('/proc/self/mounts').read().splitlines()
+    except OSError:
+        return {'drives': []}
+    for line in mounts:
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        dev, mp, fstype = _unescape_mount(parts[0]), _unescape_mount(parts[1]), parts[2]
+        if fstype in PSEUDO_FS or not mp.startswith('/') or mp in seen:
+            continue
+        seen.add(mp)
+        try:
+            st = os.statvfs(mp)
+            size = st.f_blocks * st.f_frsize
+            free = st.f_bavail * st.f_frsize
+        except OSError:
+            size = free = 0
+        label = labels.get(os.path.realpath(dev), '') or os.path.basename(mp) or mp
+        out.append({'mount': mp, 'device': dev, 'fstype': fstype,
+                    'label': label, 'size': size, 'free': free,
+                    'removable': os.path.exists('/sys/block/%s/removable'
+                                                % os.path.basename(dev)),
+                    'readonly': 'ro' in parts[3].split(',')})
+    out.sort(key=lambda d: (d['mount'] != '/', d['mount']))
+    return {'drives': out}
 
 
 def api_search(q, limit=40):
@@ -430,9 +480,13 @@ class Handler(BaseHTTPRequestHandler):
             bt = api_bluetooth()
             bt.pop('devices', None)   # tray only needs powered/adapter; keep status fast
             return self.send_json({'battery': api_battery(), 'network': net,
-                                   'bluetooth': bt, 'online': os.path.exists('/run/nm-online') or net['state'] not in ('', 'disconnected', 'asleep')})
+                                   'bluetooth': bt,
+                                   'install_live': live_medium() is not None,
+                                   'online': os.path.exists('/run/nm-online') or net['state'] not in ('', 'disconnected', 'asleep')})
         if u.path == '/api/session':
             return self.send_json({'token': TOKEN})
+        if u.path == '/api/drives':
+            return self.send_json(api_drives())
         if u.path == '/api/brightness':
             return self.send_json(api_brightness())
         if u.path == '/api/volume':
@@ -446,7 +500,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(api_windows())
         if u.path == '/api/install/status':
             return self.send_json({**{k: v for k, v in INSTALL.items()},
-                                   'log': '\n'.join(INSTALL['log'][-40:])})
+                                   'live': live_medium() is not None,
+                                   'log': '\n'.join(INSTALL['log'][-60:])})
         if u.path == '/api/files':
             path = safe_path(qs, READ_PREFIXES)
             if not path or any(path == p or path.startswith(p + '/') for p in SKIP_LISTING):
@@ -555,6 +610,8 @@ class Handler(BaseHTTPRequestHandler):
             disk = body.get('disk', '')
             if not re.fullmatch(r'/dev/(sd[a-z]|nvme[0-9]+|vd[a-z]|mmcblk[0-9]+)', disk or ''):
                 return self.send_json({'error': 'bad disk'}, 400)
+            if live_medium() is None:
+                return self.send_json({'error': 'not running from the install ISO'}, 400)
             with INSTALL_LOCK:
                 if INSTALL['running']:
                     return self.send_json({'error': 'install already running'}, 409)
@@ -629,91 +686,56 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({'error': 'not found'}, 404)
 
 
-def log(msg):
-    INSTALL['log'].append('[%s] %s' % (time.strftime('%H:%M:%S'), msg))
-
-
-def squashfs_source():
-    for cand in ('/run/live/medium/live/filesystem.squashfs',
-                 '/lib/live/medium/live/filesystem.squashfs',
-                 '/run/live/patch/live/filesystem.squashfs'):
-        if os.path.exists(cand):
+def live_medium():
+    for cand in ('/lib/live/mount/medium', '/run/live/medium',
+                 '/lib/live/medium'):
+        if os.path.isdir(os.path.join(cand, 'live')):
             return cand
     return None
 
 
+def ilog(msg):
+    INSTALL['log'].append('[%s] %s' % (time.strftime('%H:%M:%S'), msg))
+    log('install: ' + msg)
+
+
 def do_install(disk):
-    T = '/mnt/nos-target'
+    INSTALL['step'] = ''
+    INSTALL['log'] = []
+    ilog('installing to ' + disk)
     try:
-        log('Install target: ' + disk)
-        if not os.path.exists(disk):
-            raise RuntimeError('disk not found')
-        r = run(['wipefs', '-a', disk])
-        if r.returncode:
-            raise RuntimeError('wipefs: ' + r.stderr.strip())
-        for cmd in (['parted', '-s', disk, 'mklabel', 'gpt'],
-                    ['parted', '-s', disk, 'mkpart', 'ESP', 'fat32', '1MiB', '513MiB'],
-                    ['parted', '-s', disk, 'set', '1', 'esp', 'on'],
-                    ['parted', '-s', disk, 'mkpart', 'root', 'ext4', '513MiB', '100%']):
-            r = run(cmd)
-            if r.returncode:
-                raise RuntimeError('parted: ' + r.stderr.strip())
-        r = run(['partprobe', disk])
-        time.sleep(2)
-        p1, p2 = disk + 'p1', disk + 'p2'
-        if not os.path.exists(p1):
-            p1, p2 = disk + '1', disk + '2'
-        for cmd, part in ((['mkfs.vfat', '-F32', p1], p1), (['mkfs.ext4', '-F', p2], p2)):
-            r = run(cmd)
-            if r.returncode:
-                raise RuntimeError('mkfs %s: %s' % (part, r.stderr.strip()))
-        log('Partitions created')
-        shutil.rmtree(T, ignore_errors=True)
-        os.makedirs(T + '/boot/efi', exist_ok=True)
-        r = run(['mount', p2, T])
-        if r.returncode:
-            raise RuntimeError('mount root: ' + r.stderr.strip())
-        r = run(['mount', p1, T + '/boot/efi'])
-        if r.returncode:
-            raise RuntimeError('mount esp: ' + r.stderr.strip())
-        src = squashfs_source()
-        if not src:
-            raise RuntimeError('live squashfs not found')
-        log('Copying system (this takes a few minutes)...')
-        r = run(['unsquashfs', '-f', '-d', T, src], timeout=3600)
-        if r.returncode:
-            raise RuntimeError('unsquashfs: ' + (r.stderr or r.stdout).strip()[-300:])
-        log('System copied; configuring bootloader')
-        ruid = run(['blkid', '-s', 'UUID', '-o', 'value', p2]).stdout.strip()
-        euid = run(['blkid', '-s', 'UUID', '-o', 'value', p1]).stdout.strip()
-        with open(T + '/etc/fstab', 'w') as f:
-            f.write('UUID=%s / ext4 errors=remount-ro 0 1\n' % ruid)
-            f.write('UUID=%s /boot/efi vfat defaults 0 2\n' % euid)
-        for m in ('/dev', '/dev/pts', '/proc', '/sys'):
-            r = run(['mount', '--bind', m, T + m])
-            if r.returncode:
-                raise RuntimeError('bind %s: %s' % (m, r.stderr.strip()))
-        for cmd in (['grub-install', '--target=x86_64-efi', '--efi-directory=/boot/efi',
-                     '--boot-directory=/boot', '--removable'],
-                    ['grub-install', '--target=i386-pc', disk],
-                    ['update-grub']):
-            r = run(['chroot', T] + cmd, timeout=1200)
-            if r.returncode and cmd[1] != 'i386-pc':
-                raise RuntimeError(' '.join(cmd) + ': ' + r.stderr.strip()[-300:])
-            log('done: ' + ' '.join(cmd))
-        for m in ('/dev/pts', '/dev', '/proc', '/sys'):
-            run(['umount', '-l', T + m])
-        run(['umount', T + '/boot/efi'])
-        run(['umount', T])
-        INSTALL['done'] = True
-        log('INSTALL COMPLETE - you can reboot into your new nOS now')
-    except Exception as e:
+        p = subprocess.Popen(['/bin/sh', '/opt/nos/install.sh', disk],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, bufsize=1, start_new_session=True,
+                             env=dict(os.environ, PATH='/usr/sbin:/usr/bin:/sbin:/bin'))
+        for line in p.stdout:
+            line = line.rstrip()
+            if not line:
+                continue
+            if line.startswith('STEP: '):
+                INSTALL['step'] = line[6:]
+            ilog(line)
+        code = p.wait(timeout=5400)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, 9)
+        except OSError:
+            pass
+        code = -1
+        INSTALL['error'] = 'installer timed out'
+        ilog('ERROR: installer timed out')
+    except Exception as e:  # noqa: BLE001 - surface anything as install state
+        code = -1
         INSTALL['error'] = str(e)
-        log('ERROR: ' + str(e))
-        for m in ('/dev/pts', '/dev', '/proc', '/sys', '/boot/efi', T):
-            run(['umount', '-l', m])
+        ilog('ERROR: ' + str(e))
     finally:
         INSTALL['running'] = False
+    if code == 0 and not INSTALL['error']:
+        INSTALL['done'] = True
+        ilog('install complete: reboot to boot from the disk')
+    elif not INSTALL['error']:
+        INSTALL['error'] = 'installer exited with code %s' % code
+        ilog('ERROR: installer exited with code %s' % code)
 
 
 if __name__ == '__main__':

@@ -319,4 +319,97 @@ jobs:
           gh release upload browser-os-latest \
             browser-os/nOS-browser-amd64.iso browser-os/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit browser-os-latest --repo "$GITHUB_REPOSITORY" --latest
+          gh release edit browser-os-latest --repo "$GITHUB_REPOSITORY" --latest\n
+  install-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Install QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils socat
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+
+      - name: Get the ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: nOS-browser-iso
+          path: iso
+
+      - name: Install nOS onto a blank disk
+        run: |
+          set -e
+          ACCEL=""
+          [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm"
+          echo "accel: ${ACCEL:-tcg}"
+          qemu-img create -f qcow2 disk.qcow2 8G
+          rm -f serial.log
+          timeout 2400 qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
+            -cdrom iso/nOS-browser-amd64.iso -boot d \
+            -drive file=disk.qcow2,if=virtio,format=qcow2 \
+            -display none -monitor unix:/tmp/qmon.sock,server,nowait \
+            -netdev user,id=n0,hostfwd=tcp::18080-:8080 -device e1000,netdev=n0 \
+            -serial file:serial.log -no-reboot &
+          QPID=$!
+          for i in $(seq 1 120); do
+            TOKEN=$(curl -s --max-time 3 http://127.0.0.1:18080/api/session \
+              | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])' 2>/dev/null || true)
+            [ -n "$TOKEN" ] && break
+            sleep 5
+          done
+          [ -n "$TOKEN" ] || { echo "bridge never came up"; tail -50 serial.log; exit 1; }
+          echo "bridge up; starting install onto /dev/vda"
+          curl -s -X POST -H "X-NOS-Token: $TOKEN" -H 'Content-Type: application/json' \
+            -d '{"disk":"/dev/vda"}' http://127.0.0.1:18080/api/install
+          echo
+          for i in $(seq 1 360); do
+            ST=$(curl -s --max-time 5 http://127.0.0.1:18080/api/install/status)
+            RUN=$(echo "$ST" | python3 -c 'import json,sys;print(json.load(sys.stdin)["running"])' 2>/dev/null || echo True)
+            DONE=$(echo "$ST" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("done"))' 2>/dev/null || echo False)
+            ERR=$(echo "$ST" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("error") or "")' 2>/dev/null || echo "")
+            if [ -n "$ERR" ]; then echo "INSTALL ERROR: $ERR"; echo "$ST" | python3 -m json.tool | tail -30; break; fi
+            if [ "$DONE" = "True" ] && [ "$RUN" = "False" ]; then echo "INSTALL OK"; break; fi
+            sleep 5
+          done
+          echo "$ST" | python3 -m json.tool | tail -42
+          echo "$DONE" | grep -qx True || { echo "install did not complete"; grep -a "INSTALL\|STEP" serial.log | tail -20; exit 1; }
+          curl -s -X POST -H "X-NOS-Token: $TOKEN" -H 'Content-Type: application/json' \
+            -d '{"action":"poweroff"}' http://127.0.0.1:18080/api/power || true
+          for i in $(seq 1 30); do kill -0 "$QPID" 2>/dev/null || break; sleep 2; done
+          kill "$QPID" 2>/dev/null || true
+          wait "$QPID" 2>/dev/null || true
+
+      - name: Boot the installed disk (no ISO attached)
+        run: |
+          set -e
+          ACCEL=""
+          [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm"
+          rm -f disk-boot.log
+          timeout 1200 qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
+            -drive file=disk.qcow2,if=virtio,format=qcow2,index=0 \
+            -display none -monitor unix:/tmp/qmon2.sock,server,nowait \
+            -netdev user,id=n0 -device e1000,netdev=n0 \
+            -serial file:disk-boot.log -no-reboot &
+          QPID=$!
+          for i in $(seq 1 120); do
+            grep -aq "=== nos-debug round" disk-boot.log 2>/dev/null && break
+            sleep 5
+          done
+          grep -aq "=== nos-debug round" disk-boot.log || { echo "installed system did not boot"; tail -60 disk-boot.log; exit 1; }
+          grep -aq "chromium" disk-boot.log && echo "OK   installed disk boots nOS and starts Chromium"
+          echo screendump /tmp/installed.ppm | socat - UNIX-CONNECT:/tmp/qmon2.sock || true
+          kill "$QPID" 2>/dev/null || true
+          wait "$QPID" 2>/dev/null || true
+          python3 -c 'd=open("/tmp/installed.ppm","rb").read();h=d.split(b"\n",3);w,hh=map(int,h[1].split());p=h[3];lit=sum(1 for i in range(0,len(p)-2,3) if p[i] or p[i+1] or p[i+2]);print("installed screen: %d/%d lit"%(lit,w*hh));raise SystemExit(0 if lit>(w*hh)//20 else 1)'
+
+      - name: Upload installer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nOS-install-test
+          path: |
+            serial.log
+            disk-boot.log
+            /tmp/installed.ppm
+          retention-days: 30

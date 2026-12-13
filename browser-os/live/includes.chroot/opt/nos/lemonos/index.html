@@ -95,42 +95,7 @@
 </svg>
 
 <div id="landing" hidden></div>
-<section id="lock" class="lock" hidden aria-labelledby="lock-title">
-  <div class="lock-inner">
-    <svg class="wheel" viewBox="0 0 100 100" aria-hidden="true"><use href="#lemon-wheel"></use></svg>
-    <h1 id="lock-title">nOS</h1>
-    <p class="lock-sub">
-      Sign in to keep notes, code, and files synced to your account, or continue as a guest and
-      keep that data in this browser.
-    </p>
-    <p class="lock-clock" id="lock-clock"></p>
-    <div class="lock-actions">
-      <div class="google-host" id="google-host"></div>
-      <button class="btn-ghost" type="button" id="email-btn">Sign in with email</button>
-      <button class="btn-ghost" type="button" id="guest-btn">Continue as guest</button>
-    </div>
-    <div id="email-panel" class="lock-panel" hidden aria-labelledby="email-title">
-      <h2 id="email-title" class="lock-panel-title">Email sign-in</h2>
-      <form id="email-form" class="lock-form" novalidate>
-        <label class="lock-label" for="email-input">Email
-          <input type="email" id="email-input" placeholder="you@example.com" autocomplete="email" spellcheck="false" required>
-        </label>
-        <label class="lock-label" for="password-input">Password
-          <input type="password" id="password-input" placeholder="At least 6 characters" autocomplete="current-password" required>
-        </label>
-        <button class="btn lock-submit" type="submit" id="signin-email-btn">Sign in</button>
-      </form>
-      <p class="lock-panel-alt">New here? <button class="linkish" type="button" id="signup-email-btn">Create an account</button></p>
-      <p class="lock-status lock-panel-status" id="email-status" role="status" aria-live="polite"></p>
-      <button class="btn-ghost lock-back" type="button" id="back-to-lock">← Back to all sign-in options</button>
-    </div>
-    <p class="lock-status" id="lock-status" role="status" aria-live="polite"></p>
-    <p class="lock-hint">
-      Sign in with Google or email to sync notes, code, and files to Cloudflare. Guest data stays in this browser.
-    </p>
-    <p class="lock-hint" id="lock-version"></p>
-  </div>
-</section>
+
 
 <div id="os" class="os" hidden>
   <div id="boot" class="boot" hidden>
@@ -151,7 +116,6 @@
     <div class="start-files" id="start-files" hidden></div>
     <div class="start-foot">
       <div class="start-user" id="start-user-name">Guest User<small id="start-user-meta">Guest session</small></div>
-      <button class="btn-ghost" type="button" data-signout>Sign out</button>
     </div>
   </nav>
 
@@ -168,10 +132,6 @@
       About nOS
     </button>
     <hr>
-    <button type="button" class="danger" data-signout>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>
-      Sign out
-    </button>
   </div>
 
   <div class="taskbar">
@@ -253,106 +213,9 @@
     });
   });
 
-  document.getElementById('guest-btn').addEventListener('click', function () {
-    Auth.signInGuest();
-  });
-
-  const lockActions = document.querySelector('.lock-actions');
-  const emailPanel = document.getElementById('email-panel');
-  const emailBtn = document.getElementById('email-btn');
-  const backToLock = document.getElementById('back-to-lock');
-  const emailForm = document.getElementById('email-form');
-  const emailInput = document.getElementById('email-input');
-  const passwordInput = document.getElementById('password-input');
-  const emailTitle = document.getElementById('email-title');
-  const emailPanelAlt = document.querySelector('.lock-panel-alt');
-  const signinEmailBtn = document.getElementById('signin-email-btn');
-  const signupEmailBtn = document.getElementById('signup-email-btn');
-  const emailStatus = document.getElementById('email-status');
-  let emailMode = 'signin';
-
-  function setEmailMode(mode) {
-    emailMode = mode;
-    emailTitle.textContent = mode === 'signup' ? 'Create an account' : 'Email sign-in';
-    signinEmailBtn.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
-    signupEmailBtn.textContent = mode === 'signup' ? 'Sign in' : 'Create an account';
-    emailPanelAlt.firstChild.textContent = mode === 'signup' ? 'Already have an account? ' : 'New here? ';
-    emailStatus.textContent = '';
-  }
-
-  function showLockActions() {
-    emailPanel.hidden = true;
-    lockActions.hidden = false;
-    emailStatus.textContent = '';
-    passwordInput.value = '';
-  }
-
-  function showPanel(panel) {
-    lockActions.hidden = true;
-    emailPanel.hidden = panel !== emailPanel;
-    emailInput.focus();
-  }
-
-  emailBtn.addEventListener('click', function () { showPanel(emailPanel); });
-  backToLock.addEventListener('click', showLockActions);
-
-  signupEmailBtn.addEventListener('click', function () {
-    setEmailMode(emailMode === 'signup' ? 'signin' : 'signup');
-    emailInput.focus();
-  });
-
-  async function attemptEmail(mode) {
-    const email = emailInput.value.trim();
-    const password = passwordInput.value;
-    if (!email || !password) {
-      emailStatus.textContent = 'Enter your email and password.';
-      return;
-    }
-    signinEmailBtn.disabled = true;
-    emailStatus.textContent = mode === 'signup' ? 'Creating your account…' : 'Signing in…';
-    const res = mode === 'signup'
-      ? await Auth.signUpWithEmail(email, password)
-      : await Auth.signInWithEmail(email, password);
-    signinEmailBtn.disabled = false;
-    if (res.ok && res.verify) {
-      setEmailMode('signin');
-      emailStatus.textContent = 'Account created. Check your email to verify, then sign in.';
-      return;
-    }
-    if (res.ok) return;
-    emailStatus.textContent = res.error || 'Sign-in failed.';
-  }
-
-  emailForm.addEventListener('submit', function (e) {
-    e.preventDefault();
-    attemptEmail(emailMode);
-  });
-
-  Auth.attachGoogleButton(document.getElementById('google-host'));
-
-  async function ensureUsernameOnEntry() {
-    const session = Auth.getSession();
-    if (session && session.provider !== 'guest' && !session.username) {
-      await Auth.promptUsername();
-    }
-  }
-
-  document.addEventListener('lemon:signin', async function () {
-    if (window.CommunityApps) window.CommunityApps.restore();
-    await ensureUsernameOnEntry();
-  });
-
-  if (Auth.isSignedIn()) {
-    WM.enterOS();
-    if (window.CommunityApps) window.CommunityApps.restore();
-    ensureUsernameOnEntry();
-  } else if (!navigator.onLine) {
-    /* completely offline boot: no sign-in possible, go straight to the desktop */
-    Auth.signInGuest();
-    WM.enterOS();
-  } else {
-    WM.showScreen('lock');
-  }
+  /* no sign-in: the OS boots straight into a local guest session */
+  WM.enterOS();
+  if (window.CommunityApps) window.CommunityApps.restore();
 })();
 </script>
 </body>

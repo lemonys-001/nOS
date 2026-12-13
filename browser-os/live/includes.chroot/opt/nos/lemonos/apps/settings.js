@@ -15,6 +15,7 @@
     { id: 'network', label: 'Network', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9a12 12 0 0 1 16 0M7 12.5a8 8 0 0 1 10 0M10 16a4 4 0 0 1 4 0"/><circle cx="12" cy="19" r="1"/></svg>' },
     { id: 'account', label: 'Account', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c1.2-3.6 4-5.4 7-5.4s5.8 1.8 7 5.4"/></svg>' },
     { id: 'storage', label: 'Storage', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>' },
+    { id: 'install', label: 'Install', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="M7.5 9.5 12 14l4.5-4.5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>' },
     { id: 'about', label: 'About', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>' }
   ];
 
@@ -38,8 +39,22 @@
       const statusNote = UI.el('span', 'app-status-grow', '');
       status.appendChild(statusNote);
 
-      let section = 'appearance';
+      let section = (win && win.payload && win.payload.section) || 'appearance';
       let panel = null;
+      let live = false;
+      let installTimer = null;
+      window.addEventListener('nos:settings', (e) => {
+        if (!main || !e.detail) return;
+        section = e.detail;
+        renderNav();
+        renderMain();
+      });
+      nosGet('/api/install/status').then((st) => {
+        if (st && st.live && !live) {
+          live = true;
+          renderNav();
+        }
+      }).catch(() => {});
 
       function wm() {
         return typeof WM !== 'undefined' ? WM : null;
@@ -55,7 +70,7 @@
         aside.textContent = '';
         aside.appendChild(UI.el('div', 'app-side-head', 'Settings'));
         const list = UI.el('div', 'app-list');
-        SECTIONS.forEach((s) => {
+        SECTIONS.filter((s) => s.id !== 'install' || live).forEach((s) => {
           const row = UI.el('div', 'app-row' + (s.id === section ? ' sel' : ''));
           row.tabIndex = 0;
           row.setAttribute('role', 'button');
@@ -454,7 +469,88 @@
         panel.appendChild(sec);
       }
 
+      async function renderInstall() {
+        const st = (await nosGet('/api/install/status')) || {};
+        live = !!st.live;
+        panel.appendChild(UI.el('h2', 'set-h', 'Install nOS'));
+
+        if (!live) {
+          panel.appendChild(UI.el('p', 'set-hint',
+            'nOS is already installed on this machine. Reinstalling is only offered when you boot the ISO.'));
+          return;
+        }
+        if (st.running) {
+          const sec = block('Installing', 'Leave the machine on until this finishes.');
+          const phase = UI.el('p', 'set-hint', st.step || 'Starting…');
+          const logEl = UI.el('pre', 'set-log', st.log || '');
+          const bar = UI.el('div', 'fl-progress');
+          const fill = UI.el('span', 'fl-progress-fill');
+          bar.appendChild(fill);
+          bar.hidden = false;
+          fill.style.transform = 'scaleX(0.15)';
+          sec.append(phase, bar, logEl);
+          panel.appendChild(sec);
+          clearTimeout(installTimer);
+          installTimer = setTimeout(async () => {
+            const n = (await nosGet('/api/install/status')) || {};
+            if (!n.running) {
+              WM.toast(n.done ? 'nOS installed — reboot to boot from the disk' : 'Install failed');
+              section = 'install';
+              renderMain();
+              return;
+            }
+            phase.textContent = n.step || 'Working…';
+            logEl.textContent = n.log || '';
+            fill.style.transform = 'scaleX(0.6)';
+            section = 'install';
+            renderMain();
+          }, 2500);
+          return;
+        }
+        if (st.done) {
+          const sec = block('Finished', 'The disk now boots nOS on its own. Remove the ISO and reboot.');
+          const row = UI.el('div', 'set-row');
+          const rb = UI.btn('Reboot now', 'primary');
+          rb.addEventListener('click', () => nosPost('/api/power', { action: 'reboot' }));
+          row.appendChild(rb);
+          sec.appendChild(row);
+          panel.appendChild(sec);
+        }
+        if (st.error) {
+          panel.appendChild(UI.el('p', 'set-hint', 'Last attempt failed: ' + st.error));
+        }
+
+        const j = (await nosGet('/api/disks')) || {};
+        const disks = (j.blockdevices || []).filter((d) => d.type === 'disk');
+        const sec = block('Choose a disk',
+          'Everything on the selected disk is erased. The disk nOS booted from is never offered.');
+        if (!disks.length) {
+          sec.appendChild(UI.el('p', 'set-hint', 'No installable disks found. Attach a disk and reopen Settings.'));
+        }
+        disks.forEach((d) => {
+          const row = UI.el('div', 'set-row');
+          const txt = UI.el('div', 'set-disk');
+          txt.append(UI.el('strong', null, '/dev/' + d.name),
+            UI.el('span', 'set-hint',
+              '  ' + (d.model || 'disk') + (d.size ? ' · ' + UI.fmtBytes(d.size) : '')));
+          const go = UI.btn('Install nOS', 'primary');
+          go.addEventListener('click', async () => {
+            const ok = await UI.confirm(
+              'Erase /dev/' + d.name + ' (' + (d.model || 'disk') + ') and install nOS?\n\nAll data on it is lost.',
+              { confirmLabel: 'Erase and install' });
+            if (!ok) return;
+            const r = await nosPost('/api/install', { disk: '/dev/' + d.name });
+            if (!r || !r.ok) UI.toast((r && r.error) || 'Could not start the install');
+            renderMain();
+          });
+          row.append(txt, go);
+          sec.appendChild(row);
+        });
+        panel.appendChild(sec);
+      }
+
       function renderMain() {
+        clearTimeout(installTimer);
         main.textContent = '';
         panel = UI.el('div', 'app-scroll set-scroll');
         main.appendChild(panel);
@@ -465,6 +561,7 @@
         else if (section === 'network') renderNetwork();
         else if (section === 'account') renderAccount();
         else if (section === 'storage') renderStorage();
+        else if (section === 'install') renderInstall();
         else renderAbout();
         win.setTitle('Settings');
       }

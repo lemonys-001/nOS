@@ -126,12 +126,14 @@
     }
   };
 
-  const machine = {
-    key: 'machine',
-    label: 'Machine',
-    icon: upIcon,
+  function machineLike(key, label, path, icon) {
+    return {
+    key,
+    label,
+    icon,
     isApp: false,
-    path: '/home/nos',
+    browsable: true,
+    path,
     async load() {
       const r = await fetch('/api/files?path=' + encodeURIComponent(this.path));
       if (!r.ok) return [];
@@ -158,7 +160,10 @@
         window.open('/api/file?path=' + encodeURIComponent(item.mpath));
       }
     }
-  };
+    };
+  }
+
+  const machine = machineLike('machine', 'Machine', '/home/nos', upIcon);
 
   function places() {
     const list = [];
@@ -269,6 +274,20 @@
       let items = [];
       let selected = null;
 
+      // every mounted filesystem becomes a place, so the sidebar shows real drives
+      fetch('/api/drives').then((r) => r.ok ? r.json() : null).then((j) => {
+        const drives = (j && j.drives) || [];
+        let added = false;
+        drives.forEach((d) => {
+          if (placeList.some((p) => p.key === 'drive:' + d.mount)) return;
+          const label = (d.label || d.mount) +
+            (d.size ? ' · ' + UI.fmtBytes(d.size) : '') + (d.readonly ? ' (ro)' : '');
+          placeList.push(machineLike('drive:' + d.mount, label, d.mount, upIcon));
+          added = true;
+        });
+        if (added) renderSidebar();
+      }).catch(() => {});
+
       const fileInput = UI.el('input');
       fileInput.type = 'file';
       fileInput.multiple = true;
@@ -371,7 +390,7 @@
           body.appendChild(UI.el('span', 'app-row-meta', UI.fmtDate(item.updated) + (item.size ? ' · ' + UI.fmtBytes(item.size) : '')));
           row.append(ico, body);
           row.addEventListener('click', () => { selected = item; renderList(); });
-          row.addEventListener('dblclick', async () => { await place.open(item); if (place.key === 'machine') { selected = null; await refresh(); } });
+          row.addEventListener('dblclick', async () => { await place.open(item); if (place.browsable) { selected = null; await refresh(); } });
           row.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') { e.preventDefault(); place.open(item); }
           });
@@ -385,7 +404,7 @@
       const uploadBtn = UI.btn('Upload', '');
       uploadBtn.addEventListener('click', () => fileInput.click());
       const openBtn = UI.btn('Open');
-      openBtn.addEventListener('click', async () => { if (!selected) { UI.toast('Select an item first.'); return; } await place.open(selected); if (place.key === 'machine') { selected = null; await refresh(); } });
+      openBtn.addEventListener('click', async () => { if (!selected) { UI.toast('Select an item first.'); return; } await place.open(selected); if (place.browsable) { selected = null; await refresh(); } });
       const renameBtn = UI.btn('Rename');
       renameBtn.addEventListener('click', async () => {
         if (!selected) { UI.toast('Select an item first.'); return; }

@@ -133,6 +133,8 @@
 <script>
 const fmt = b => b >= 1e9 ? (b/1e9).toFixed(b>=1e10?0:1)+' GB' : (b/1e6).toFixed(0)+' MB';
 let disk = null;
+let TOKEN = '';
+fetch('/api/session').then(r => r.json()).then(j => { TOKEN = (j && j.token) || ''; }).catch(() => {});
 
 const $ = id => document.getElementById(id);
 
@@ -172,7 +174,8 @@ $('install').addEventListener('click', async () => {
   const ok = confirm('ERASE ' + disk + ' and install nOS?\n\nAll data on this disk will be lost.');
   if (!ok) return;
   const r = await fetch('/api/install', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-NOS-Token': TOKEN},
     body: JSON.stringify({ disk })
   });
   const j = await r.json();
@@ -213,7 +216,7 @@ async function poll() {
 }
 
 $('reboot').addEventListener('click', async () => {
-  await fetch('/api/reboot', { method: 'POST' });
+  await fetch('/api/reboot', { method: 'POST', headers: {'X-NOS-Token': TOKEN} });
   document.body.innerHTML = '<div class="card"><p class="sub">Rebooting…</p></div>';
 });
 </script>
