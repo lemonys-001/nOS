@@ -34,7 +34,7 @@ jobs:
             -cdrom nOS-browser-amd64.iso -boot d \
             -drive file=disk.qcow2,if=virtio,format=qcow2 \
             -kernel vmlinuz -initrd initrd.img \
-            -append "boot=live components nos.install console=ttyS0" \
+            -append "boot=live components console=ttyS0" \
             -display none -monitor none \
             -serial unix:/tmp/ser.sock,server=on,wait=off &
           QPID=$!
