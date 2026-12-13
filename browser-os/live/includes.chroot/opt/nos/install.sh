@@ -65,8 +65,9 @@ unsquashfs -f -d /target "$SQFS" >/tmp/nos-unsquash.log 2>&1 || {
   tail -20 /tmp/nos-unsquash.log; say "unsquashfs failed"; exit 9; }
 
 # an installed system must not look like a live medium to live-boot;
-# do this before /run is bind-mounted or it wipes the live system's mounts
-rm -rf /target/lib/live /target/run/live
+# do this before /run is bind-mounted or it wipes the live system's mounts.
+# Keep /lib/live/boot: the initramfs hook needs it for later kernel upgrades.
+rm -rf /target/lib/live/mount /target/run/live
 
 mkdir -p /target/boot/efi
 mount "${P}2" /target/boot/efi
@@ -97,10 +98,6 @@ if chroot /target grub-install --target=x86_64-efi --efi-directory=/boot/efi \
 else
   say "UEFI install skipped: $(tail -1 /tmp/nos-grub-efi.log 2>/dev/null)"
 fi
-
-step "regenerating the initramfs"
-chroot /target update-initramfs -u -k all >/tmp/nos-initrd.log 2>&1 || {
-  tail -20 /tmp/nos-initrd.log; say "update-initramfs failed"; exit 11; }
 
 step "writing the grub menu"
 chroot /target grub-mkconfig -o /boot/grub/grub.cfg >/tmp/nos-grubcfg.log 2>&1 || {
