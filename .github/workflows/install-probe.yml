@@ -1,0 +1,62 @@
+name: Install probe (manual, does not rebuild)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils socat
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+
+      - name: Get the published ISO
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download browser-os-latest -R "$GITHUB_REPOSITORY" -p "*.iso"
+
+      - name: Boot with nos.install and ask the guest what happened
+        run: |
+          set -x
+          ACCEL=""
+          [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm"
+          qemu-img create -f qcow2 disk.qcow2 8G
+          mkdir -p mnt
+          sudo mount -o loop,ro nOS-browser-amd64.iso mnt
+          cp mnt/live/vmlinuz mnt/live/initrd.img .
+          sudo umount mnt
+          rm -f probe.log ser.sock
+          timeout 900 qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
+            -drive file=disk.qcow2,if=virtio,format=qcow2 \
+            -kernel vmlinuz -initrd initrd.img \
+            -append "boot=live components nos.install console=ttyS0" \
+            -display none -monitor none \
+            -serial unix:/tmp/ser.sock,server=on,wait=off &
+          QPID=$!
+          for i in $(seq 1 60); do [ -S /tmp/ser.sock ] && break; sleep 2; done
+          ( timeout 300 socat -u UNIX-CONNECT:/tmp/ser.sock - > probe.log ) &
+          sleep 75
+          {
+            echo 'echo ---cmdline---; cat /proc/cmdline'
+            echo 'echo ---media---; ls -ld /run/live/medium /lib/live/mount/medium; ls /run/live/medium/live 2>/dev/null | head'
+            echo 'echo ---unit---; systemctl status nos-autoinstall --no-pager -l | head -30'
+            echo 'echo ---journal---; journalctl -u nos-autoinstall -b --no-pager | tail -40'
+            echo 'echo ---disks---; lsblk -o NAME,SIZE,TYPE'
+            echo 'echo ---who-poweroff---; journalctl -b --no-pager | grep -iE "poweroff|shutdown|logind|power key" | tail -20'
+            echo 'echo ---probe-done---'
+          } | while read -r L; do printf '%s\r' "$L" > /tmp/ser.sock 2>/dev/null || true; sleep 1; done
+          sleep 20
+          kill "$QPID" 2>/dev/null || true
+          wait "$QPID" 2>/dev/null || true
+          cat probe.log || true
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-probe
+          path: probe.log
