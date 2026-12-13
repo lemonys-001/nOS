@@ -329,7 +329,7 @@ jobs:
       - name: Install QEMU and ISO tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 qemu-utils xorriso socat
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils socat
           sudo chmod 666 /dev/kvm 2>/dev/null || true
 
       - name: Get the ISO
@@ -345,13 +345,16 @@ jobs:
           [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm"
           echo "accel: ${ACCEL:-tcg}"
           qemu-img create -f qcow2 disk.qcow2 8G
-          rm -rf boot serial.log
-          xorriso -osirrox on -indev iso/nOS-browser-amd64.iso -extract /live boot 2>/dev/null
-          ls -l boot/live/vmlinuz boot/live/initrd.img
+          rm -rf boot mnt serial.log
+          mkdir -p boot mnt
+          sudo mount -o loop,ro iso/nOS-browser-amd64.iso mnt
+          ls -l mnt/live/vmlinuz mnt/live/initrd.img
+          cp mnt/live/vmlinuz mnt/live/initrd.img boot/
+          sudo umount mnt
           timeout 2400 qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
             -cdrom iso/nOS-browser-amd64.iso -boot d \
             -drive file=disk.qcow2,if=virtio,format=qcow2 \
-            -kernel boot/live/vmlinuz -initrd boot/live/initrd.img \
+            -kernel boot/vmlinuz -initrd boot/initrd.img \
             -append "boot=live components quiet nos.install console=ttyS0" \
             -display none -monitor unix:/tmp/qmon.sock,server,nowait \
             -serial file:serial.log -no-reboot &
