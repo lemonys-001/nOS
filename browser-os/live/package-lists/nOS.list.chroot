@@ -25,6 +25,8 @@ squashfs-tools
 bluez
 grub-efi-amd64-bin
 grub-pc-bin
+grub-common
+grub2-common
 sudo
 alsa-utils
 pulseaudio
@@ -40,6 +42,8 @@ squashfs-tools
 bluez
 grub-efi-amd64-bin
 grub-pc-bin
+grub-common
+grub2-common
 rfkill
 
 # nOS browser (WebKitGTK) + shell tools
