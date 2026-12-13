@@ -31,6 +31,7 @@ jobs:
           sudo umount mnt
           rm -f probe.log ser.sock
           timeout 900 qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
+            -cdrom nOS-browser-amd64.iso -boot d \
             -drive file=disk.qcow2,if=virtio,format=qcow2 \
             -kernel vmlinuz -initrd initrd.img \
             -append "boot=live components nos.install console=ttyS0" \
