@@ -326,10 +326,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Install QEMU
+      - name: Install QEMU and ISO tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 qemu-utils socat
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils xorriso socat
           sudo chmod 666 /dev/kvm 2>/dev/null || true
 
       - name: Get the ISO
@@ -345,39 +345,28 @@ jobs:
           [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm"
           echo "accel: ${ACCEL:-tcg}"
           qemu-img create -f qcow2 disk.qcow2 8G
-          rm -f serial.log
+          rm -rf boot serial.log
+          xorriso -osirrox on -indev iso/nOS-browser-amd64.iso -extract /live boot 2>/dev/null
+          ls -l boot/live/vmlinuz boot/live/initrd.img
           timeout 2400 qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
             -cdrom iso/nOS-browser-amd64.iso -boot d \
             -drive file=disk.qcow2,if=virtio,format=qcow2 \
+            -kernel boot/live/vmlinuz -initrd boot/live/initrd.img \
+            -append "boot=live components quiet nos.install console=ttyS0" \
             -display none -monitor unix:/tmp/qmon.sock,server,nowait \
-            -netdev user,id=n0,hostfwd=tcp::18080-:8080 -device e1000,netdev=n0 \
             -serial file:serial.log -no-reboot &
           QPID=$!
-          for i in $(seq 1 120); do
-            TOKEN=$(curl -s --max-time 3 http://127.0.0.1:18080/api/session \
-              | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])' 2>/dev/null || true)
-            [ -n "$TOKEN" ] && break
-            sleep 5
-          done
-          [ -n "$TOKEN" ] || { echo "bridge never came up"; tail -50 serial.log; exit 1; }
-          echo "bridge up; starting install onto /dev/vda"
-          curl -s -X POST -H "X-NOS-Token: $TOKEN" -H 'Content-Type: application/json' \
-            -d '{"disk":"/dev/vda"}' http://127.0.0.1:18080/api/install
-          echo
           for i in $(seq 1 360); do
-            ST=$(curl -s --max-time 5 http://127.0.0.1:18080/api/install/status)
-            RUN=$(echo "$ST" | python3 -c 'import json,sys;print(json.load(sys.stdin)["running"])' 2>/dev/null || echo True)
-            DONE=$(echo "$ST" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("done"))' 2>/dev/null || echo False)
-            ERR=$(echo "$ST" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("error") or "")' 2>/dev/null || echo "")
-            if [ -n "$ERR" ]; then echo "INSTALL ERROR: $ERR"; echo "$ST" | python3 -m json.tool | tail -30; break; fi
-            if [ "$DONE" = "True" ] && [ "$RUN" = "False" ]; then echo "INSTALL OK"; break; fi
+            grep -aq "AUTOINSTALL-OK\|AUTOINSTALL-FAIL" serial.log 2>/dev/null && break
+            kill -0 "$QPID" 2>/dev/null || break
             sleep 5
           done
-          echo "$ST" | python3 -m json.tool | tail -42
-          echo "$DONE" | grep -qx True || { echo "install did not complete"; grep -a "INSTALL\|STEP" serial.log | tail -20; exit 1; }
-          curl -s -X POST -H "X-NOS-Token: $TOKEN" -H 'Content-Type: application/json' \
-            -d '{"action":"poweroff"}' http://127.0.0.1:18080/api/power || true
-          for i in $(seq 1 30); do kill -0 "$QPID" 2>/dev/null || break; sleep 2; done
+          grep -a "STEP:\|AUTOINSTALL" serial.log | tail -30 || true
+          grep -aq AUTOINSTALL-OK serial.log || {
+            echo "install did not complete"
+            tail -60 serial.log; exit 1; }
+          echo "INSTALL OK"
+          for i in $(seq 1 60); do kill -0 "$QPID" 2>/dev/null || break; sleep 2; done
           kill "$QPID" 2>/dev/null || true
           wait "$QPID" 2>/dev/null || true
 

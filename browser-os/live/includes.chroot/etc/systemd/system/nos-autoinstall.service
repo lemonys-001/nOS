@@ -1,0 +1,15 @@
+[Unit]
+Description=nOS unattended install (kernel arg: nos.install)
+ConditionKernelCommandLine=nos.install
+After=local-fs.target
+Wants=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nos/autoinstall.sh
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target
