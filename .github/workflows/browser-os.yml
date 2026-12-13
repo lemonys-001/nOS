@@ -319,7 +319,8 @@ jobs:
           gh release upload browser-os-latest \
             browser-os/nOS-browser-amd64.iso browser-os/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit browser-os-latest --repo "$GITHUB_REPOSITORY" --latest\n
+          gh release edit browser-os-latest --repo "$GITHUB_REPOSITORY" --latest
+
   install-test:
     needs: build
     runs-on: ubuntu-latest

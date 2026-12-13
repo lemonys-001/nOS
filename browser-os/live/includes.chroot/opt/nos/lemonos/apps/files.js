@@ -280,8 +280,7 @@
         let added = false;
         drives.forEach((d) => {
           if (placeList.some((p) => p.key === 'drive:' + d.mount)) return;
-          const label = (d.label || d.mount) +
-            (d.size ? ' · ' + UI.fmtBytes(d.size) : '') + (d.readonly ? ' (ro)' : '');
+          const label = (d.label || d.mount) + (d.readonly ? ' (ro)' : '');
           placeList.push(machineLike('drive:' + d.mount, label, d.mount, upIcon));
           added = true;
         });
