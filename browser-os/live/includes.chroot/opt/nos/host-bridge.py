@@ -190,7 +190,7 @@ def api_drives():
     except OSError:
         pass
     out, seen, seen_dev = [], set(), set()
-    root_dev = ''
+    root_dev = live_src = ''
     try:
         mounts = open('/proc/self/mounts').read().splitlines()
     except OSError:
@@ -204,10 +204,12 @@ def api_drives():
             root_dev = os.path.realpath(dev)
             continue
         if mp.startswith(('/lib/live', '/run/live')):
+            live_src = live_src or os.path.realpath(dev)
             continue   # live-boot's own mounts of the ISO; Machine already covers them
         real = os.path.realpath(dev)
         if (fstype in PSEUDO_FS or not mp.startswith('/') or mp in seen
-                or real in seen_dev or real == root_dev):
+                or real in seen_dev or real == root_dev
+                or real == live_src or real.startswith(live_src + '/')):
             continue
         seen.add(mp)
         seen_dev.add(real)
