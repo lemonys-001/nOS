@@ -50,11 +50,20 @@ jobs:
           PY
 
           setsid websockify --web=/usr/share/novnc 6080 127.0.0.1:5901 > /tmp/websockify.log 2>&1 &
-          setsid /tmp/cloudflared tunnel --url http://localhost:6080 --no-autoupdate > /tmp/tunnel.log 2>&1 &
-          for i in $(seq 1 60); do
-            URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/tunnel.log | head -1)
+          URL=""
+          for attempt in 1 2 3 4 5; do
+            setsid /tmp/cloudflared tunnel --url http://localhost:6080 --no-autoupdate > /tmp/tunnel.log 2>&1 &
+            TUNPID=$!
+            for i in $(seq 1 90); do
+              URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/tunnel.log | head -1)
+              [ -n "$URL" ] && break
+              sleep 2
+            done
             [ -n "$URL" ] && break
-            sleep 2
+            echo "tunnel attempt $attempt got no URL:"
+            tail -5 /tmp/tunnel.log
+            kill "$TUNPID" 2>/dev/null || true
+            sleep 90
           done
           [ -n "$URL" ] || { echo "cloudflared never printed a URL"; tail -40 /tmp/tunnel.log; exit 1; }
           echo "======================================================"
