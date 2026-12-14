@@ -56,6 +56,7 @@ jobs:
             [ -n "$URL" ] && break
             sleep 2
           done
+          [ -n "$URL" ] || { echo "cloudflared never printed a URL"; tail -40 /tmp/tunnel.log; exit 1; }
           echo "======================================================"
           echo "VNC:  $URL/vnc.html?autoconnect=1&resize=scale"
           echo "password: nos   (connect, type it, the desktop appears once booted)"
