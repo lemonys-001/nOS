@@ -147,7 +147,7 @@ const Auth = {
     this._saveSession({
       userId: 'guest_' + rand,
       provider: 'guest',
-      name: 'Guest User',
+      name: 'nOS',
       email: '',
       picture: '',
       exp: 0

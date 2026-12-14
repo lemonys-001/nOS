@@ -168,7 +168,6 @@
   function places() {
     const list = [];
     if (APPS.notes) list.push(placeFromApp('notes', 'Notes', 'notes', noteIcon, 'title'));
-    list.push(uploads);
     list.push(machine);
     return list;
   }
@@ -331,8 +330,9 @@
           if (r.ok) m = await r.json();
         } catch (e) {}
         if (m && m.filesystems && m.filesystems.length) {
-          const f = m.filesystems[0];
-          usageText.textContent = 'Machine · ' + UI.fmtBytes(f.used) + ' of ' + UI.fmtBytes(f.total) + ' (' + f.target + ')';
+          const isDrive = place.key.indexOf('drive:') === 0;
+          const f = (isDrive && m.filesystems.find((x) => x.target === place.path)) || m.filesystems[0];
+          usageText.textContent = (isDrive ? place.label : 'Machine') + ' · ' + UI.fmtBytes(f.used) + ' of ' + UI.fmtBytes(f.total);
           usageTrack.hidden = false;
           usageFill.style.transform = 'scaleX(' + Math.min(1, f.used / f.total) + ')';
           usageFill.classList.toggle('full', f.pct >= 90);

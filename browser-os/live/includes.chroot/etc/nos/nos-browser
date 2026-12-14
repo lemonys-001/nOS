@@ -7,6 +7,10 @@ CHROMIUM_FLAGS="--kiosk \
 --disable-infobars \
 --disable-features=Translate,MediaRouter \
 --password-store=basic \
+--use-gl=angle \
+--use-angle=swiftshader \
+--enable-unsafe-swiftshader \
+--ignore-gpu-blocklist \
 --user-data-dir=/home/nos/.config/chromium \
 --homepage=http://127.0.0.1:8080/lemonos/index.html \
 http://127.0.0.1:8080/lemonos/index.html"

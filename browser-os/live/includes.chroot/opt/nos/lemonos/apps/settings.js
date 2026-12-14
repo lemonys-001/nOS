@@ -13,7 +13,6 @@
     { id: 'sound', label: 'Sound', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9a4 4 0 0 1 0 6"/></svg>' },
     { id: 'power', label: 'Power', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.5 6.5a8 8 0 1 0 11 0"/></svg>' },
     { id: 'network', label: 'Network', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9a12 12 0 0 1 16 0M7 12.5a8 8 0 0 1 10 0M10 16a4 4 0 0 1 4 0"/><circle cx="12" cy="19" r="1"/></svg>' },
-    { id: 'account', label: 'Account', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c1.2-3.6 4-5.4 7-5.4s5.8 1.8 7 5.4"/></svg>' },
     { id: 'storage', label: 'Storage', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>' },
     { id: 'install', label: 'Install', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="M7.5 9.5 12 14l4.5-4.5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>' },
     { id: 'about', label: 'About', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>' }
@@ -163,68 +162,6 @@
 
         panel.append(wallSec, accSec);
       }
-      function renderAccount() {
-        const session = typeof Auth !== 'undefined' ? Auth.getSession() : null;
-        const sec = block('Account');
-        if (!session) {
-          sec.appendChild(UI.el('p', 'set-hint', 'Not signed in.'));
-          panel.appendChild(sec);
-          return;
-        }
-        const isGuest = session.provider === 'guest';
-        const dl = UI.el('dl', 'set-facts');
-        const fact = (k, v) => {
-          const row = UI.el('div', 'set-fact');
-          row.appendChild(UI.el('dt', null, k));
-          row.appendChild(UI.el('dd', null, v));
-          dl.appendChild(row);
-        };
-        fact('Mode', isGuest ? 'Guest session' : 'Google account');
-        fact('Name', session.name || '—');
-        if (!isGuest) fact('Email', session.email || '—');
-        fact('Storage id', session.userId || '—');
-        sec.appendChild(dl);
-        sec.appendChild(UI.el('p', 'set-hint', isGuest
-          ? 'Guest data lives only in this browser. Sign out to start a fresh session.'
-          : 'Documents are synced to Cloudflare Workers KV under your storage id, with 50 MB per account.'));
-
-        const row = UI.el('div', 'set-row');
-        const out = UI.btn('Sign out', 'danger');
-        out.addEventListener('click', async () => {
-          const ok = await UI.confirm('Sign out of nOS?', { confirmLabel: 'Sign out' });
-          if (!ok) return;
-          if (typeof Auth !== 'undefined') Auth.signOut();
-        });
-        row.appendChild(out);
-
-        const delRow = UI.el('div', 'set-row');
-        const delAcct = UI.btn('Delete account', 'danger');
-        delAcct.title = 'Delete your account and all stored data';
-        delAcct.addEventListener('click', async () => {
-          const ok = await UI.confirm('Delete your nOS account? This removes all your stored data and cannot be undone.', { confirmLabel: 'Delete my account' });
-          if (!ok) return;
-          const again = await UI.confirm('Are you sure? All documents, notes, photos, and chats will be erased.', { confirmLabel: 'Yes, delete everything' });
-          if (!again) return;
-          statusNote.textContent = 'Deleting account…';
-          try {
-            const res = await fetch(CONFIG.apiBase.replace(/\/store\/?$/, '') + '/account', {
-              method: 'DELETE',
-              headers: { Authorization: 'Bearer ' + (typeof Auth !== 'undefined' && Auth.getSession() ? Auth.getSession().userId : '') }
-            });
-            const body = await res.json();
-            if (!body.ok) throw new Error(body.error || 'Deletion failed');
-          } catch (e) {
-            UI.toast(e.message || 'Account deletion failed.');
-            return;
-          }
-          if (typeof Auth !== 'undefined') Auth.signOut();
-        });
-        delRow.appendChild(delAcct);
-        sec.appendChild(row);
-        sec.appendChild(delRow);
-        panel.appendChild(sec);
-      }
-
       async function collect() {
         const data = {};
         let items = 0;
@@ -248,7 +185,7 @@
       }
 
       function renderStorage() {
-        const sec = block('Storage', 'Everything nOS has saved for this account.');
+        const sec = block('Storage', 'Everything nOS has saved on this device.');
         const meter = UI.el('div', 'set-meter');
         const meterTop = UI.el('div', 'set-meter-top');
         const meterLabel = UI.el('span', 'set-meter-label', 'Checking usage…');
@@ -307,7 +244,7 @@
         });
 
         deleteBtn.addEventListener('click', async () => {
-          const ok = await UI.confirm('Delete every document, sheet, deck, note, photo, and message stored for this account? This cannot be undone.', { confirmLabel: 'Delete everything' });
+          const ok = await UI.confirm('Delete every document, sheet, deck, note, photo, and message saved on this device? This cannot be undone.', { confirmLabel: 'Delete everything' });
           if (!ok) return;
           statusNote.textContent = 'Deleting…';
           await wipe();
@@ -559,7 +496,6 @@
         else if (section === 'sound') renderSound();
         else if (section === 'power') renderPower();
         else if (section === 'network') renderNetwork();
-        else if (section === 'account') renderAccount();
         else if (section === 'storage') renderStorage();
         else if (section === 'install') renderInstall();
         else renderAbout();

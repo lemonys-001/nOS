@@ -528,12 +528,12 @@ const WM = (() => {
 
   function openTrayMenu() {
     els.trayMenu.hidden = false;
-    els.trayBtn.setAttribute('aria-expanded', 'true');
+    els.powerBtn.setAttribute('aria-expanded', 'true');
   }
 
   function closeTrayMenu() {
     els.trayMenu.hidden = true;
-    els.trayBtn.setAttribute('aria-expanded', 'false');
+    els.powerBtn.setAttribute('aria-expanded', 'false');
   }
 
   function updateClock() {
@@ -544,6 +544,7 @@ const WM = (() => {
     els.clockDate.textContent = date;
     els.clock.title = now.toLocaleString();
     if (els.lockClock) els.lockClock.textContent = date + ' · ' + time;
+    if (els.lockScreen && !els.lockScreen.hidden) els.lockTime.textContent = time;
   }
 
   function renderUser() {
@@ -553,18 +554,9 @@ const WM = (() => {
     const labels = {
       google: session.email || 'Google account',
       email: session.email || 'Email account',
-      guest: 'Guest session (local only)'
+      guest: 'This device'
     };
     els.startUserMeta.textContent = labels[session.provider] || 'Signed in';
-    els.trayAvatar.innerHTML = '';
-    if (session.picture) {
-      const img = document.createElement('img');
-      img.src = session.picture;
-      img.alt = '';
-      els.trayAvatar.appendChild(img);
-    } else {
-      els.trayAvatar.textContent = (session.username || session.name || 'U').trim().charAt(0).toUpperCase();
-    }
   }
 
   function toast(message, ms) {
@@ -665,6 +657,17 @@ const WM = (() => {
     }, 620);
   }
 
+  function lockScreen() {
+    if (!els.lockScreen) return;
+    els.lockScreen.hidden = false;
+    els.lockTime.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (els.lockUnlock) els.lockUnlock.focus();
+  }
+
+  function unlockScreen() {
+    if (els.lockScreen) els.lockScreen.hidden = true;
+  }
+
   function lock() {
     // there is no separate sign-in screen any more: "lock" restarts the session
 
@@ -696,9 +699,11 @@ const WM = (() => {
     els.startFiles = $('start-files');
     els.startUserName = $('start-user-name');
     els.startUserMeta = $('start-user-meta');
-    els.trayBtn = $('tray-btn');
+    els.powerBtn = $('power-btn');
     els.trayMenu = $('tray-menu');
-    els.trayAvatar = $('tray-avatar');
+    els.lockScreen = $('lock-screen');
+    els.lockTime = $('lock-time');
+    els.lockUnlock = $('lock-unlock');
     els.clock = $('clock');
     els.clockTime = $('clock-time');
     els.clockDate = $('clock-date');
@@ -707,17 +712,27 @@ const WM = (() => {
 
     applyPrefs();
 
+    if (els.lockUnlock) els.lockUnlock.addEventListener('click', unlockScreen);
     els.startBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeTrayMenu();
       toggleStartMenu();
     });
     els.startSearch.addEventListener('input', (e) => filterStartMenu(e.target.value));
-    els.trayBtn.addEventListener('click', (e) => {
+    els.powerBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeStartMenu();
       if (els.trayMenu.hidden) openTrayMenu();
       else closeTrayMenu();
+    });
+    els.trayMenu.querySelectorAll('[data-power]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const action = b.dataset.power;
+        closeTrayMenu();
+        if (action === 'lock') { lockScreen(); return; }
+        const r = await nosPost('/api/power', { action: action });
+        if (!r || !r.ok) toast('Power action failed');
+      });
     });
     document.addEventListener('click', (e) => {
       if (!els.startMenu.hidden && !els.startMenu.contains(e.target)) closeStartMenu();
@@ -755,6 +770,8 @@ const WM = (() => {
     toast,
     enterOS,
     lock,
+    lockScreen,
+    unlockScreen,
     showScreen,
     refreshLauncher: renderLauncher,
     closeStartMenu,
