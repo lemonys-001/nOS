@@ -364,7 +364,7 @@
         listEl.textContent = '';
         if (!items.length) {
           const empty = UI.empty(
-            place.isApp ? 'Nothing in ' + place.label : 'No uploads yet',
+            place.isApp ? 'Nothing in ' + place.label : (place.key === 'uploads' ? 'No uploads yet' : 'This folder is empty'),
             place.isApp ? 'Create something in ' + place.label + ' and it will show up here.' : 'Use Upload to add files.'
           );
           if (place.isApp) {
