@@ -146,7 +146,7 @@ const UI = {
     return new Promise((resolve) => {
       const { box, close } = UI.modal({ onClose: resolve });
       box.appendChild(UI.el('p', 'os-modal-msg', 'Save “' + filename + '”'));
-      box.appendChild(UI.el('p', 'set-hint', 'Download a copy to this PC, or save it in nOS Files so it stays with your account.'));
+      box.appendChild(UI.el('p', 'set-hint', 'Download a copy to this PC, or save it in nOS Files so it stays on this device.'));
       const row = UI.el('div', 'os-modal-row');
       const cancel = UI.btn('Cancel');
       const pc = UI.btn('Download to PC');

@@ -6,8 +6,8 @@
     ['apps', 'Standalone scripts that register with the global APPS registry.'],
     ['hosting', 'Cloudflare Workers, serving the app from the edge as static assets.'],
     ['api', 'A Cloudflare Worker handling GET, POST, and DELETE at /api/store.'],
-    ['storage', 'Cloudflare Workers KV for native app data; Firebase Authentication for accounts.'],
-    ['auth', 'Google and email sign-in through Firebase Authentication, or a guest identity kept locally.']
+    ['storage', 'Local storage on this device for native app data, files, and notes.'],
+    ['session', 'One local session per machine. No sign-in, no accounts, no remote profile.']
   ];
 
   function cfg() {
@@ -42,7 +42,7 @@
       head.append(wheel, hgroup);
 
       const intro = UI.el('p', 'about-lede',
-        'A desktop that runs in a browser tab: real overlapping windows, a taskbar with a start menu, and native apps that share one storage layer. Sign in with Google or email to sync native app data, or stay a guest and keep it in this browser. Embedded apps run on their own hosts.');
+        'An operating system with a browser as its shell: real overlapping windows, a taskbar with a start menu, and native apps that share one storage layer on this device. Embedded apps run on their own hosts.');
 
       const arch = UI.el('section', 'about-block');
       arch.appendChild(UI.el('h2', 'about-h', 'Architecture'));
