@@ -751,6 +751,32 @@ const WM = (() => {
     Auth.signInLocal(res.user.id);
   }
 
+  function screenKey(e) {
+    let inputs = null;
+    let form = null;
+    if (els.oobe && !els.oobe.hidden) { inputs = [els.oobeName, els.oobePass, els.oobePass2]; form = els.oobeForm; }
+    else if (els.lockScreen && !els.lockScreen.hidden && els.lockPicker.hidden) { inputs = [els.lockPass]; form = els.lockForm; }
+    if (!inputs) return;
+    const a = document.activeElement;
+    const inInput = inputs.includes(a);
+    if (e.key === 'Tab' && !inInput) {
+      e.preventDefault();
+      (inputs.find((i) => !i.value) || inputs[0]).focus();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      return;
+    }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !inInput) {
+      e.preventDefault();
+      const target = inputs.find((i) => !i.value) || inputs[0];
+      target.focus();
+      target.value += e.key;
+    }
+  }
+
   function lock() {
     closeWindows();
     const current = Auth.userId();
@@ -825,7 +851,13 @@ const WM = (() => {
         const action = b.dataset.power;
         closeTrayMenu();
         if (action === 'lock') { lock(); return; }
-        if (action === 'switch') { lock(); return; }
+        if (action === 'switch') {
+          closeWindows();
+          const cur = Auth.userId();
+          Auth.endSession();
+          showLock(cur || (Auth.lastUser() && Auth.lastUser().id), true);
+          return;
+        }
         const r = await nosPost('/api/power', { action: action });
         if (!r || !r.ok) toast('Power action failed');
       });
@@ -839,6 +871,7 @@ const WM = (() => {
         closeStartMenu();
         closeTrayMenu();
       }
+      screenKey(e);
     });
     document.querySelectorAll('[data-signout]').forEach((btn) => {
       btn.addEventListener('click', () => Auth.signOut());

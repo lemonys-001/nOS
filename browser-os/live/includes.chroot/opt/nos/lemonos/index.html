@@ -146,6 +146,34 @@
     </button>
   </div>
 
+  <div class="taskbar">
+    <button class="start-btn" id="start-btn" type="button" aria-expanded="false" aria-controls="start-menu">
+      <svg class="wheel" viewBox="0 0 100 100" aria-hidden="true"><use href="#lemon-wheel"></use></svg>
+      Start
+    </button>
+    <div class="task-items" id="task-items" aria-label="Open windows"></div>
+    <div class="tray">
+      <button class="tray-btn" id="tb-battery" type="button" aria-label="Power and battery">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="8" width="16" height="9" rx="2"/><path d="M20 11v3"/><path id="batt-bolt" d="M9 9l-2.5 4H10L7.5 17" style="display:none"/></svg>
+        <span class="tabular" id="tb-batt-pct"></span>
+      </button>
+      <button class="tray-btn" id="tb-wifi" type="button" aria-label="Network">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.5 9.5a15 15 0 0 1 19 0"/><path d="M6 13.5a10 10 0 0 1 12 0"/><path d="M9.5 17.5a5 5 0 0 1 5 0"/><circle cx="12" cy="20" r="0.5" fill="currentColor"/></svg>
+      </button>
+      <button class="tray-btn" id="tb-bt" type="button" aria-label="Bluetooth">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>
+      </button>
+      <button class="tray-btn" id="power-btn" type="button" aria-expanded="false" aria-controls="tray-menu" aria-label="Power menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.5 6.5a8 8 0 1 0 11 0"/></svg>
+      </button>
+      <button class="clock" id="clock" type="button" aria-label="Date and time">
+        <span id="clock-time" class="tabular">--:--</span>
+        <span class="clock-date" id="clock-date"></span>
+      </button>
+    </div>
+  </div>
+</div>
+
   <div class="lock-screen" id="lock-screen" hidden>
     <div class="lock-inner">
       <div class="lock-brand">nOS</div>
@@ -176,34 +204,6 @@
       <button class="lock-switch" id="oobe-back" type="button" hidden>Back to sign in</button>
     </div>
   </div>
-
-  <div class="taskbar">
-    <button class="start-btn" id="start-btn" type="button" aria-expanded="false" aria-controls="start-menu">
-      <svg class="wheel" viewBox="0 0 100 100" aria-hidden="true"><use href="#lemon-wheel"></use></svg>
-      Start
-    </button>
-    <div class="task-items" id="task-items" aria-label="Open windows"></div>
-    <div class="tray">
-      <button class="tray-btn" id="tb-battery" type="button" aria-label="Power and battery">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="8" width="16" height="9" rx="2"/><path d="M20 11v3"/><path id="batt-bolt" d="M9 9l-2.5 4H10L7.5 17" style="display:none"/></svg>
-        <span class="tabular" id="tb-batt-pct"></span>
-      </button>
-      <button class="tray-btn" id="tb-wifi" type="button" aria-label="Network">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.5 9.5a15 15 0 0 1 19 0"/><path d="M6 13.5a10 10 0 0 1 12 0"/><path d="M9.5 17.5a5 5 0 0 1 5 0"/><circle cx="12" cy="20" r="0.5" fill="currentColor"/></svg>
-      </button>
-      <button class="tray-btn" id="tb-bt" type="button" aria-label="Bluetooth">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>
-      </button>
-      <button class="tray-btn" id="power-btn" type="button" aria-expanded="false" aria-controls="tray-menu" aria-label="Power menu">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.5 6.5a8 8 0 1 0 11 0"/></svg>
-      </button>
-      <button class="clock" id="clock" type="button" aria-label="Date and time">
-        <span id="clock-time" class="tabular">--:--</span>
-        <span class="clock-date" id="clock-date"></span>
-      </button>
-    </div>
-  </div>
-</div>
 
 <script src="config.js"></script>
 <script src="auth.js"></script>
