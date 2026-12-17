@@ -27,7 +27,7 @@ jobs:
           qemu-img create -f qcow2 /tmp/nos-disk.qcow2 12G
           setsid qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
             -drive file=/tmp/nos-disk.qcow2,if=virtio,format=qcow2,index=0 \
-            -cdrom /tmp/nos.iso -boot d \
+            -cdrom /tmp/nos.iso -boot once=d,menu=on \
             -vnc 127.0.0.1:1,password=on -display none \
             -qmp unix:/tmp/qmp.sock,server,nowait \
             -netdev user,id=n0 -device e1000,netdev=n0 \
@@ -72,6 +72,7 @@ jobs:
           echo "VNC:  $URL/vnc.html?autoconnect=1&resize=scale"
           echo "password: nos   (connect, type it, the desktop appears once booted)"
           echo "empty 12G virtio disk attached as /dev/vda (Settings > Install)"
+          echo "after installing, Restart boots the installed disk; press ESC at boot for the device menu"
           echo "======================================================"
           echo "$URL" > /tmp/vnc-url
 
