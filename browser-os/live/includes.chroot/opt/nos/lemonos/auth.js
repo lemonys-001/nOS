@@ -275,12 +275,109 @@ const Auth = {
   _saveSession(session) {
     localStorage.setItem(this.SESSION_KEY, JSON.stringify(session));
     document.dispatchEvent(new CustomEvent('nos:signin', { detail: session }));
+  },
+
+  USERS_KEY: 'nos:users',
+  LAST_KEY: 'nos:last-user',
+
+  users() {
+    try {
+      const list = JSON.parse(localStorage.getItem(this.USERS_KEY) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  },
+
+  _saveUsers(list) {
+    localStorage.setItem(this.USERS_KEY, JSON.stringify(list));
+  },
+
+  lastUser() {
+    const users = this.users();
+    const id = localStorage.getItem(this.LAST_KEY);
+    return users.find((u) => u.id === id) || users[0] || null;
+  },
+
+  async _hash(password, salt) {
+    const data = new TextEncoder().encode(String(password));
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const key = await crypto.subtle.importKey('raw', data, 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 120000, hash: 'SHA-256' },
+        key, 256);
+      return Array.from(new Uint8Array(bits)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    let h = 5381;
+    const s = salt + ':' + password;
+    for (let r = 0; r < 5000; r++) for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return 'fb' + h.toString(16);
+  },
+
+  _localPrefix(userId) {
+    return 'lemon:local:' + userId + ':';
+  },
+
+  _migrateLegacy(userId) {
+    const old = 'lemon:guest:';
+    const prefix = this._localPrefix(userId);
+    const moves = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(old)) moves.push([k, prefix + k.slice(old.length)]);
+    }
+    moves.forEach(([a, b]) => {
+      localStorage.setItem(b, localStorage.getItem(a));
+      localStorage.removeItem(a);
+    });
+  },
+
+  async createUser(name, password) {
+    const clean = String(name || '').trim().slice(0, 32);
+    if (!clean) return { ok: false, error: 'Enter a name.' };
+    if (String(password || '').length < 4) return { ok: false, error: 'Password must be at least 4 characters.' };
+    const users = this.users();
+    const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)))
+      .map((b) => b.toString(16).padStart(2, '0')).join('');
+    const raw = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
+    const id = 'u_' + raw.replace(/[^a-z0-9]/gi, '').slice(0, 10);
+    const user = { id, name: clean, salt, hash: await this._hash(password, salt), created: Date.now() };
+    if (!users.length) this._migrateLegacy(id);
+    users.push(user);
+    this._saveUsers(users);
+    return { ok: true, user };
+  },
+
+  async verifyUser(userId, password) {
+    const user = this.users().find((u) => u.id === userId);
+    if (!user) return false;
+    return (await this._hash(password, user.salt)) === user.hash;
+  },
+
+  signInLocal(userId) {
+    const user = this.users().find((u) => u.id === userId);
+    if (!user) return null;
+    localStorage.setItem(this.LAST_KEY, user.id);
+    this._saveSession({
+      userId: user.id,
+      username: user.name,
+      name: user.name,
+      provider: 'guest',
+      email: '',
+      picture: '',
+      exp: 0
+    });
+    return this.getSession();
+  },
+
+  endSession() {
+    localStorage.removeItem(this.SESSION_KEY);
   }
 };
 
 const Store = {
-  _guestKey(app, key) {
-    return 'lemon:guest:' + app + ':' + key;
+  _localKey(userId, app, key) {
+    return 'lemon:local:' + userId + ':' + app + ':' + key;
   },
 
   _cacheKey(userId, app, key) {
@@ -344,7 +441,7 @@ const Store = {
     const session = Auth.getSession();
     if (!session) return fallback;
     if (session.provider === 'guest') {
-      const raw = localStorage.getItem(this._guestKey(app, key));
+      const raw = localStorage.getItem(this._localKey(session.userId, app, key));
       return raw === null ? fallback : this._parse(raw, fallback);
     }
     try {
@@ -368,7 +465,7 @@ const Store = {
     if (!session) return false;
     const serialized = JSON.stringify(value);
     if (session.provider === 'guest') {
-      localStorage.setItem(this._guestKey(app, key), serialized);
+      localStorage.setItem(this._localKey(session.userId, app, key), serialized);
       return true;
     }
     const cacheKey = this._cacheKey(session.userId, app, key);
@@ -396,7 +493,7 @@ const Store = {
     if (!session) return Promise.resolve(false);
     const serialized = JSON.stringify(value);
     if (session.provider === 'guest') {
-      localStorage.setItem(this._guestKey(app, key), serialized);
+      localStorage.setItem(this._localKey(session.userId, app, key), serialized);
       if (onProgress) onProgress(1);
       return Promise.resolve(true);
     }
@@ -428,7 +525,7 @@ const Store = {
     const session = Auth.getSession();
     if (!session) return false;
     if (session.provider === 'guest') {
-      localStorage.removeItem(this._guestKey(app, key));
+      localStorage.removeItem(this._localKey(session.userId, app, key));
       return true;
     }
     const cacheKey = this._cacheKey(session.userId, app, key);
@@ -451,7 +548,7 @@ const Store = {
     const session = Auth.getSession();
     if (!session) return [];
     if (session.provider === 'guest') {
-      const prefix = this._guestKey(app, '');
+      const prefix = this._localKey(session.userId, app, '');
       const keys = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -490,7 +587,7 @@ const Store = {
     const session = Auth.getSession();
     if (!session) return null;
     if (session.provider === 'guest') {
-      const prefix = 'lemon:guest:';
+      const prefix = this._localKey(session.userId, '', '');
       let used = 0;
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);

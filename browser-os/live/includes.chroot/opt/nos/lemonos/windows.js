@@ -634,17 +634,19 @@ const WM = (() => {
   }
 
   function enterOS() {
-    if (!Auth.isSignedIn()) {
-      // signInGuest fires nos:signin, which calls enterOS again
-      Auth.signInGuest();
-      return;
-    }
+    if (!Auth.isSignedIn()) return;
+    if (els.oobe) els.oobe.hidden = true;
+    if (els.lockScreen) els.lockScreen.hidden = true;
     if (els.landing) els.landing.hidden = true;
     if (els.lock) els.lock.hidden = true;
     els.os.hidden = false;
+    els.os.classList.remove('enter');
     els.boot.hidden = false;
     renderUser();
     applyPrefs();
+    if (window.CommunityApps) {
+      window.CommunityApps.restore().then(() => { if (Auth.isSignedIn()) renderLauncher(); });
+    }
     document.body.style.overflow = 'hidden';
     setTimeout(() => {
       els.boot.hidden = true;
@@ -657,20 +659,9 @@ const WM = (() => {
     }, 620);
   }
 
-  function lockScreen() {
-    if (!els.lockScreen) return;
-    els.lockScreen.hidden = false;
-    els.lockTime.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    if (els.lockUnlock) els.lockUnlock.focus();
-  }
+  let lockUserId = null;
 
-  function unlockScreen() {
-    if (els.lockScreen) els.lockScreen.hidden = true;
-  }
-
-  function lock() {
-    // there is no separate sign-in screen any more: "lock" restarts the session
-
+  function closeWindows() {
     windows.forEach((rec) => {
       rec.state = 'closed';
       rec.el.remove();
@@ -680,7 +671,91 @@ const WM = (() => {
     els.os.classList.remove('enter');
     els.desktopIcons.innerHTML = '';
     els.taskItems.innerHTML = '';
-    enterOS();
+  }
+
+  function renderPicker() {
+    els.lockPicker.textContent = '';
+    Auth.users().forEach((u) => {
+      const b = el('button', 'lock-pick' + (u.id === lockUserId ? ' sel' : ''), u.name);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        if (u.id === lockUserId) { els.lockPicker.hidden = true; els.lockPass.focus(); return; }
+        showLock(u.id, false);
+      });
+      els.lockPicker.appendChild(b);
+    });
+    const add = el('button', 'lock-pick', 'New user');
+    add.type = 'button';
+    add.addEventListener('click', () => showOOBE(true));
+    els.lockPicker.appendChild(add);
+  }
+
+  function showLock(userId, picker) {
+    const users = Auth.users();
+    if (!users.length) return showOOBE(false);
+    const user = users.find((u) => u.id === userId) || Auth.lastUser();
+    lockUserId = user.id;
+    closeStartMenu();
+    closeTrayMenu();
+    if (els.oobe) els.oobe.hidden = true;
+    els.os.hidden = true;
+    els.lockScreen.hidden = false;
+    els.lockTime.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    els.lockUser.textContent = user.name;
+    els.lockForm.hidden = false;
+    els.lockPass.value = '';
+    els.lockError.textContent = '';
+    els.lockSwitch.hidden = false;
+    renderPicker();
+    els.lockPicker.hidden = !picker;
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => { if (!els.lockScreen.hidden && els.lockPicker.hidden) els.lockPass.focus(); }, 60);
+  }
+
+  function showOOBE(adding) {
+    lockUserId = null;
+    if (els.lockScreen) els.lockScreen.hidden = true;
+    els.os.hidden = true;
+    els.oobe.hidden = false;
+    els.oobeTitle.textContent = adding ? 'New user' : 'Set up your account';
+    els.oobeForm.reset();
+    els.oobeError.textContent = '';
+    els.oobeBack.hidden = !adding;
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => els.oobeName.focus(), 60);
+  }
+
+  async function unlockWithPassword() {
+    const user = Auth.users().find((u) => u.id === lockUserId);
+    if (!user) return;
+    els.lockError.textContent = '';
+    const ok = await Auth.verifyUser(user.id, els.lockPass.value);
+    if (!ok) {
+      els.lockError.textContent = 'Incorrect password. Try again.';
+      els.lockPass.value = '';
+      els.lockPass.focus();
+      return;
+    }
+    els.lockPass.value = '';
+    Auth.signInLocal(user.id);
+  }
+
+  async function finishOOBE() {
+    const p1 = els.oobePass.value;
+    const p2 = els.oobePass2.value;
+    els.oobeError.textContent = '';
+    if (p1 !== p2) { els.oobeError.textContent = 'Passwords do not match.'; return; }
+    const res = await Auth.createUser(els.oobeName.value, p1);
+    if (!res.ok) { els.oobeError.textContent = res.error; return; }
+    els.oobeForm.reset();
+    Auth.signInLocal(res.user.id);
+  }
+
+  function lock() {
+    closeWindows();
+    const current = Auth.userId();
+    Auth.endSession();
+    showLock(current || (Auth.lastUser() && Auth.lastUser().id), false);
   }
 
   function init() {
@@ -703,7 +778,20 @@ const WM = (() => {
     els.trayMenu = $('tray-menu');
     els.lockScreen = $('lock-screen');
     els.lockTime = $('lock-time');
-    els.lockUnlock = $('lock-unlock');
+    els.lockUser = $('lock-user');
+    els.lockForm = $('lock-form');
+    els.lockPass = $('lock-pass');
+    els.lockError = $('lock-error');
+    els.lockSwitch = $('lock-switch');
+    els.lockPicker = $('lock-picker');
+    els.oobe = $('oobe');
+    els.oobeTitle = $('oobe-title');
+    els.oobeForm = $('oobe-form');
+    els.oobeName = $('oobe-name');
+    els.oobePass = $('oobe-pass');
+    els.oobePass2 = $('oobe-pass2');
+    els.oobeError = $('oobe-error');
+    els.oobeBack = $('oobe-back');
     els.clock = $('clock');
     els.clockTime = $('clock-time');
     els.clockDate = $('clock-date');
@@ -712,7 +800,14 @@ const WM = (() => {
 
     applyPrefs();
 
-    if (els.lockUnlock) els.lockUnlock.addEventListener('click', unlockScreen);
+    if (els.lockForm) els.lockForm.addEventListener('submit', (e) => { e.preventDefault(); unlockWithPassword(); });
+    if (els.oobeForm) els.oobeForm.addEventListener('submit', (e) => { e.preventDefault(); finishOOBE(); });
+    if (els.lockSwitch) els.lockSwitch.addEventListener('click', () => {
+      els.lockPicker.hidden = !els.lockPicker.hidden;
+      if (!els.lockPicker.hidden) renderPicker();
+      else els.lockPass.focus();
+    });
+    if (els.oobeBack) els.oobeBack.addEventListener('click', () => showLock(lockUserId, false));
     els.startBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeTrayMenu();
@@ -729,7 +824,8 @@ const WM = (() => {
       b.addEventListener('click', async () => {
         const action = b.dataset.power;
         closeTrayMenu();
-        if (action === 'lock') { lockScreen(); return; }
+        if (action === 'lock') { lock(); return; }
+        if (action === 'switch') { lock(); return; }
         const r = await nosPost('/api/power', { action: action });
         if (!r || !r.ok) toast('Power action failed');
       });
@@ -770,8 +866,8 @@ const WM = (() => {
     toast,
     enterOS,
     lock,
-    lockScreen,
-    unlockScreen,
+    showLock,
+    showOOBE,
     showScreen,
     refreshLauncher: renderLauncher,
     closeStartMenu,

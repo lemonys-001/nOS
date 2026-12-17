@@ -1,11 +1,21 @@
 (function () {
   const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m5 16 4.5-5 3 3.2L16 10l3 4"/><circle cx="8.5" cy="9" r="1.2"/></svg>';
-  const STORE = 'photos';
-  const INDEX = 'library';
-  const MAX_BYTES = 900 * 1024;
 
-  const loadIndex = async () => (await Store.get(STORE, INDEX, [])) || [];
-  const saveIndex = (index) => Store.set(STORE, INDEX, index);
+  function imageOf(value) {
+    if (typeof value === 'string' && value.indexOf('data:image/') === 0) {
+      return { dataUrl: value, type: value.slice(5, value.indexOf(';')) };
+    }
+    if (value && typeof value === 'object' && typeof value.dataUrl === 'string'
+      && value.dataUrl.indexOf('data:image/') === 0) {
+      return { dataUrl: value.dataUrl, type: value.type || value.dataUrl.slice(5, value.dataUrl.indexOf(';')) };
+    }
+    return null;
+  }
+
+  function bytesOf(dataUrl) {
+    const comma = dataUrl.indexOf(',');
+    return comma < 0 ? 0 : Math.round((dataUrl.length - comma - 1) * 3 / 4);
+  }
 
   APPS.photo = {
     id: 'photo',
@@ -30,20 +40,34 @@
       let viewing = -1;
       let lightbox = null;
 
-      const fileInput = UI.el('input');
-      fileInput.type = 'file';
-      fileInput.accept = 'image/*';
-      fileInput.multiple = true;
-      fileInput.hidden = true;
+      function prefix() {
+        const session = typeof Auth !== 'undefined' ? Auth.getSession() : null;
+        return session ? Auth._localPrefix(session.userId) : 'lemon:local:none:';
+      }
+
+      function readJson(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw === null ? fallback : JSON.parse(raw);
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function readMeta(pre) {
+        const meta = {};
+        const lib = readJson(pre + 'photos:library', []);
+        if (Array.isArray(lib)) lib.forEach((m) => { if (m && m.id) meta['photos:img_' + m.id] = m; });
+        const up = readJson(pre + 'files:uploads', []);
+        if (Array.isArray(up)) up.forEach((m) => { if (m && m.id) meta['files:blob_' + m.id] = m; });
+        return meta;
+      }
 
       function renderGallery() {
         main.textContent = '';
         lightbox = null;
         if (!photos.length) {
-          const empty = UI.empty('No photos yet', 'Upload images to build your library. Each file can be up to ' + UI.fmtBytes(MAX_BYTES) + '.');
-          const up = UI.btn('Upload images', 'primary');
-          up.addEventListener('click', () => fileInput.click());
-          empty.appendChild(up);
+          const empty = UI.empty('No photos yet', 'Images saved by nOS apps and Files show up here automatically.');
           main.appendChild(empty);
         } else {
           const grid = UI.el('div', 'ph-grid');
@@ -113,16 +137,22 @@
       }
 
       async function remove(p) {
-        const ok = await UI.confirm('Delete "' + p.name + '"?', { confirmLabel: 'Delete' });
+        const ok = await UI.confirm('Delete "' + p.name + '"? This removes the original from nOS storage.', { confirmLabel: 'Delete' });
         if (!ok) return;
-        photos = photos.filter((x) => x.id !== p.id);
-        await saveIndex(photos.map(stripData));
-        await Store.del(STORE, 'img_' + p.id);
+        const pre = prefix();
+        localStorage.removeItem(pre + p.key);
+        if (p.key.indexOf('photos:img_') === 0) {
+          const id = p.key.slice('photos:img_'.length);
+          const lib = readJson(pre + 'photos:library', []);
+          localStorage.setItem(pre + 'photos:library', JSON.stringify(lib.filter((m) => m.id !== id)));
+        } else if (p.key.indexOf('files:blob_') === 0) {
+          const id = p.key.slice('files:blob_'.length);
+          const up = readJson(pre + 'files:uploads', []);
+          localStorage.setItem(pre + 'files:uploads', JSON.stringify(up.filter((m) => m.id !== id)));
+        }
         closeLightbox();
-        renderGallery();
+        await load();
       }
-
-      const stripData = (p) => ({ id: p.id, name: p.name, type: p.type, size: p.size, updated: p.updated });
 
       function onKey(e) {
         if (viewing < 0) return;
@@ -133,55 +163,47 @@
       shell.tabIndex = -1;
       shell.addEventListener('keydown', onKey);
 
-      fileInput.addEventListener('change', async () => {
-        const files = Array.from(fileInput.files || []).filter((f) => /^image\//.test(f.type));
-        fileInput.value = '';
-        if (!files.length) { statusNote.textContent = 'Only image files are supported.'; return; }
-        statusNote.textContent = '';
-        let added = 0;
-        let skipped = 0;
-        for (const file of files) {
-          if (file.size > MAX_BYTES) { skipped++; continue; }
-          const dataUrl = await UI.readAsDataURL(file);
-          const id = UI.uid('img');
-          const entry = { id, name: file.name, type: file.type, size: file.size, updated: Date.now(), dataUrl };
-          try {
-            await Store.set(STORE, 'img_' + id, dataUrl);
-            photos.push(entry);
-            added++;
-          } catch (e) {
-            skipped++;
-          }
-        }
-        try {
-          await saveIndex(photos.map(stripData));
-        } catch (e) {
-          statusNote.textContent = 'Not enough storage — nothing was saved.';
-          renderGallery();
-          return;
-        }
-        renderGallery();
-        if (added) UI.toast('Added ' + added + (added === 1 ? ' photo.' : ' photos.'));
-        if (skipped) statusNote.textContent = skipped + ' skipped (over ' + UI.fmtBytes(MAX_BYTES) + ').';
-      });
-
-      const upBtn = UI.btn('Upload', 'primary');
-      upBtn.addEventListener('click', () => fileInput.click());
       const refreshBtn = UI.iconBtn('Refresh', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-.7 4.6"/><path d="M20 5v6h-6"/></svg>');
       refreshBtn.addEventListener('click', load);
 
-      bar.append(upBtn, refreshBtn, fileInput);
+      bar.append(refreshBtn);
       shell.append(bar, main, status);
       root.appendChild(shell);
 
       async function load() {
-        const index = await loadIndex();
-        photos = [];
-        for (const meta of index) {
-          const dataUrl = await Store.get(STORE, 'img_' + meta.id, null);
-          if (dataUrl) photos.push(Object.assign({}, meta, { dataUrl }));
+        const pre = prefix();
+        const meta = readMeta(pre);
+        const out = [];
+        const seen = {};
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (!key || key.indexOf(pre) !== 0) continue;
+          const rel = key.slice(pre.length);
+          if (rel === 'photos:library' || rel === 'files:uploads') continue;
+          let val;
+          try { val = JSON.parse(localStorage.getItem(key)); } catch (e) { continue; }
+          const img = imageOf(val);
+          if (!img || seen[img.dataUrl]) continue;
+          seen[img.dataUrl] = true;
+          const m = meta[rel] || {};
+          const section = rel.slice(0, rel.indexOf(':'));
+          const baseId = rel.slice(rel.indexOf(':') + 1).replace(/^(img_|blob_)/, '');
+          let name = m.name;
+          if (!name) {
+            const label = section === 'photos' ? 'Photo' : section === 'files' ? 'Image' : section;
+            name = label + ' ' + baseId.slice(0, 6);
+          }
+          out.push({
+            key: rel,
+            name: name,
+            type: img.type || 'image/*',
+            size: bytesOf(img.dataUrl),
+            updated: m.updated || 0,
+            dataUrl: img.dataUrl
+          });
         }
-        photos.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+        out.sort((a, b) => (b.updated || 0) - (a.updated || 0) || a.name.localeCompare(b.name));
+        photos = out;
         renderGallery();
       }
 

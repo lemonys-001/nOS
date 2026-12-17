@@ -69,6 +69,7 @@
     try {
       const j = await fn();
       if (j && j.error) WM.toast('Error: ' + j.error);
+      else if (j && j.ok === false) WM.toast('That did not work.');
     } catch (e) {
       WM.toast('Error: ' + e);
     }
@@ -194,7 +195,9 @@
           if (pass === null) return;
           act('wifi' + n.ssid, async () => {
             WM.toast('Connecting to ' + n.ssid + '…');
-            return post('/api/wifi/connect', { ssid: n.ssid, pass: pass });
+            const res = await post('/api/wifi/connect', { ssid: n.ssid, pass: pass });
+            if (res && res.ok) nosNotify('Wi-Fi', 'Connected to ' + n.ssid);
+            return res;
           });
         }));
       });

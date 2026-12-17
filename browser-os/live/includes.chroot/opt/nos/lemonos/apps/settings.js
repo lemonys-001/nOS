@@ -1,6 +1,6 @@
 (function () {
   const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/></svg>';
-  const DATA_APPS = ['word', 'sheets', 'slides', 'files', 'notes', 'code', 'photo', 'mail', 'appstore', 'browser', 'chat'];
+  const DATA_APPS = ['word', 'sheets', 'slides', 'files', 'notes', 'code', 'photo', 'appstore', 'browser', 'chat'];
   const PREFS_KEY = 'lemon.prefs';
 
   function cfg() {
@@ -432,6 +432,8 @@
             const n = (await nosGet('/api/install/status')) || {};
             if (!n.running) {
               WM.toast(n.done ? 'nOS installed — reboot to boot from the disk' : 'Install failed');
+              if (n.done) nosNotify('Installation complete', 'Restart the computer to boot nOS from the disk.');
+              else nosNotify('Installation failed', n.error || 'See Settings for details.');
               section = 'install';
               renderMain();
               return;

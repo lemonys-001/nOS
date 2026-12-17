@@ -55,3 +55,7 @@ scrot
 x11-apps
 xdotool
 libnotify-bin
+dunst
+alsa-ucm-conf
+firmware-sof-signed
+firmware-misc-nonfree

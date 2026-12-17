@@ -5,6 +5,13 @@ echo "=== nOS session $(date) ==="
 
 xset s off -dpms 2>/dev/null || true
 
+if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+  eval "$(dbus-launch --sh-syntax)"
+fi
+echo "$DBUS_SESSION_BUS_ADDRESS" > /home/nos/.dbus-addr
+pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1 || true
+dunst >/dev/null 2>&1 &
+
 echo NOS_X_READY > /dev/ttyS0 2>/dev/null || true
 
 openbox &

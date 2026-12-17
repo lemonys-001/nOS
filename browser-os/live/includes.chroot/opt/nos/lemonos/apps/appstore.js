@@ -1,12 +1,18 @@
 (function () {
   const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1 11a2 2 0 0 1-2 1.8H8A2 2 0 0 1 6 19L5 8Z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg>';
-  const SOURBLOCKS = {
-    id: 'sourblocks',
-    name: 'SourBlocks',
-    note: 'Build and play block worlds with friends.',
-    glyph: '\u{1F9F1}',
-    url: new URL('apps/community/sourblocks.js', location.href).href
-  };
+  const CHAT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.4 9 9 0 0 1-4-1L3 21l2.1-5.5A8.4 8.4 0 1 1 21 11.5Z"/><path d="M8 11h8M8 14.5h5"/></svg>';
+  function tile(ch) {
+    return '<svg viewBox="0 0 32 32" role="img" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8" fill="#262a33"/><text x="16" y="21" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#f5d547">' + ch + '</text></svg>';
+  }
+  function local(path) { return new URL(path, location.href).href; }
+  const BUNDLED = [
+    { id: 'lemonchat', name: 'LemonChat', note: 'Chat with friends.', icon: CHAT_ICON, url: local('apps/lemonchat.js') },
+    { id: 'lemonayd', name: 'Lemonayd', note: 'Ask the community for help.', icon: tile('L'), url: local('apps/community/lemonayd.js') },
+    { id: 'noisecourt', name: 'Noise Court', note: 'Music rooms with friends.', icon: tile('N'), url: local('apps/community/noisecourt.js') },
+    { id: 'sourblocks', name: 'SourBlocks', note: 'Build and play block worlds with friends.', icon: tile('S'), url: local('apps/community/sourblocks.js') },
+    { id: 'panzerclash', name: 'Panzerclash', note: 'Browser tank battles.', icon: tile('P'), url: local('apps/community/panzerclash.js') },
+    { id: 'openradar', name: 'OpenRadar', note: 'Live radar map.', icon: tile('R'), url: local('apps/community/openradar.js') }
+  ];
 
   function wm() {
     return typeof WM !== 'undefined' ? WM : { refreshLauncher() {}, open() {} };
@@ -39,22 +45,29 @@
 
   function loadScript(url) {
     return new Promise((resolve) => {
-      const before = Object.keys(CUSTOM_APPS);
+      const before = Object.keys(APPS).concat(Object.keys(CUSTOM_APPS));
       const script = document.createElement('script');
       script.src = url;
       script.async = true;
       script.setAttribute('data-community', url);
-      script.onload = () => resolve({ ok: true, ids: Object.keys(CUSTOM_APPS).filter((k) => !before.includes(k)) });
+      script.onload = () => {
+        const ids = Object.keys(APPS).concat(Object.keys(CUSTOM_APPS)).filter((k) => !before.includes(k));
+        resolve({ ok: true, ids: [...new Set(ids)] });
+      };
       script.onerror = () => resolve({ ok: false, ids: [] });
       document.head.appendChild(script);
     });
+  }
+
+  function appOf(id) {
+    return APPS[id] || CUSTOM_APPS[id] || null;
   }
 
   async function commit(url, ids, meta) {
     const list = await getInstalled();
     ids.forEach((id) => {
       if (list.some((x) => x.id === id && x.url === url)) return;
-      const app = CUSTOM_APPS[id];
+      const app = appOf(id);
       const m = (meta && meta[id]) || {};
       const entry = { id, url, name: m.name || (app && app.name) || id, addedAt: Date.now() };
       if (m.glyph) entry.glyph = m.glyph;
@@ -134,6 +147,7 @@
     const list = await getInstalled();
     const entry = list.find((x) => x.id === id);
     delete CUSTOM_APPS[id];
+    delete APPS[id];
     if (entry) {
       const stillUsed = list.some((x) => x.id !== id && x.url === entry.url);
       if (!stillUsed) {
@@ -147,7 +161,14 @@
     UI.toast('Removed');
   }
 
+  function reset() {
+    Object.keys(CUSTOM_APPS).forEach((k) => delete CUSTOM_APPS[k]);
+    BUNDLED.forEach((a) => { delete APPS[a.id]; });
+    document.querySelectorAll('script[data-community]').forEach((s) => s.remove());
+  }
+
   async function restore() {
+    reset();
     const list = await getInstalled();
     const urls = [...new Set(list.map((x) => x.url))];
     for (const url of urls) await install(url, { silent: true });
@@ -155,7 +176,7 @@
   }
 
   if (typeof window !== 'undefined') {
-    window.CommunityApps = { restore, install, commit, uninstall, getInstalled };
+    window.CommunityApps = { restore, install, commit, uninstall, getInstalled, reset };
   }
 
   APPS.appstore = {
@@ -179,12 +200,12 @@
       const addBtn = UI.btn('Add app by URL', 'primary');
       bar.append(UI.el('span', 'app-bar-title', 'App Store'), UI.el('span', 'app-status-grow'), addBtn);
 
-      function builtins() {
+      function builtins(installedIds) {
         const session = typeof Auth !== 'undefined' ? Auth.getSession() : null;
         const guest = !session || session.provider === 'guest';
         return Object.keys(APPS)
           .filter((id) => id !== 'viewer' && id !== 'appstore' && APPS[id] && APPS[id].hidden !== true
-            && !(APPS[id].requiresAuth && guest))
+            && !(APPS[id].requiresAuth && guest) && !(installedIds && installedIds.has(id)))
           .map((id) => ({ id, name: APPS[id].name || id, icon: APPS[id].icon }));
       }
 
@@ -240,7 +261,7 @@
         feat.appendChild(UI.el('h2', 'store-h', 'Built in'));
         feat.appendChild(UI.el('p', 'store-hint', 'Ships with nOS. Open any app, or find it in the start menu.'));
         const fgrid = UI.el('div', 'store-grid');
-        builtins().forEach((app) => {
+        builtins(new Set(list.map((x) => x.id))).forEach((app) => {
           fgrid.appendChild(card({
             name: app.name,
             icon: app.icon,
@@ -251,31 +272,34 @@
         feat.appendChild(fgrid);
         scroll.appendChild(feat);
 
-        const gameInstalled = list.some((x) => x.url === SOURBLOCKS.url);
-        const games = UI.el('section', 'store-block');
-        games.appendChild(UI.el('h2', 'store-h', 'Games'));
-        games.appendChild(UI.el('p', 'store-hint',
-          'Downloadable apps that run in their own window. Install one to add it to the desktop and start menu.'));
-        const ggrid = UI.el('div', 'store-grid');
-        ggrid.appendChild(card({
-          name: SOURBLOCKS.name,
-          glyph: SOURBLOCKS.glyph,
-          note: SOURBLOCKS.note + (gameInstalled ? ' · Installed' : ''),
-          onInstall: gameInstalled ? null : async () => {
-            statusNote.textContent = 'Installing…';
-            await install(SOURBLOCKS.url, { meta: { [SOURBLOCKS.id]: { name: SOURBLOCKS.name, glyph: SOURBLOCKS.glyph } } });
-            await render();
-          },
-          onOpen: gameInstalled ? () => wm().open(SOURBLOCKS.id) : null,
-          onRemove: gameInstalled ? async () => {
-            const ok = await UI.confirm('Remove “' + SOURBLOCKS.name + '”?', { confirmLabel: 'Remove' });
-            if (!ok) return;
-            await uninstall(SOURBLOCKS.id);
-            await render();
-          } : null
-        }));
-        games.appendChild(ggrid);
-        scroll.appendChild(games);
+        const have = new Set(list.map((x) => x.id));
+        const appsSec = UI.el('section', 'store-block');
+        appsSec.appendChild(UI.el('h2', 'store-h', 'Available apps'));
+        appsSec.appendChild(UI.el('p', 'store-hint',
+          'Optional add-ons. Install one to add it to the desktop and start menu.'));
+        const agrid = UI.el('div', 'store-grid');
+        BUNDLED.forEach((app) => {
+          const haveApp = have.has(app.id);
+          agrid.appendChild(card({
+            name: app.name,
+            icon: app.icon,
+            note: app.note + (haveApp ? ' · Installed' : ''),
+            onInstall: haveApp ? null : async () => {
+              statusNote.textContent = 'Installing…';
+              await install(app.url, { meta: { [app.id]: { name: app.name, icon: app.icon } } });
+              await render();
+            },
+            onOpen: haveApp ? () => wm().open(app.id) : null,
+            onRemove: haveApp ? async () => {
+              const ok = await UI.confirm('Remove “' + app.name + '”?', { confirmLabel: 'Remove' });
+              if (!ok) return;
+              await uninstall(app.id);
+              await render();
+            } : null
+          }));
+        });
+        appsSec.appendChild(agrid);
+        scroll.appendChild(appsSec);
 
         const webTools = (typeof Embed !== 'undefined' && Embed.tools ? Embed.tools : [])
           .filter((tool) => APPS[tool.id] && APPS[tool.id].hidden === true);
@@ -329,7 +353,7 @@
         } else {
           const cgrid = UI.el('div', 'store-grid');
           list.forEach((entry) => {
-            const app = CUSTOM_APPS[entry.id];
+            const app = appOf(entry.id);
             cgrid.appendChild(card({
               name: entry.name || entry.id,
               icon: entry.icon || (app && app.icon) || ICON,
@@ -348,7 +372,7 @@
         }
         scroll.appendChild(comm);
 
-        statusNote.textContent = list.length + ' installed · ' + builtins().length + ' built in';
+        statusNote.textContent = list.length + ' installed · ' + builtins(new Set(list.map((x) => x.id))).length + ' built in';
       }
 
       addBtn.addEventListener('click', async () => {
@@ -362,9 +386,9 @@
         if (!res.ids.length) { UI.toast('That script registered no app'); statusNote.textContent = ''; return; }
         const meta = {};
         for (const id of res.ids) {
-          const choice = await pickAppMeta(CUSTOM_APPS[id], id);
+          const choice = await pickAppMeta(appOf(id), id);
           if (!choice) {
-            res.ids.forEach((x) => { delete CUSTOM_APPS[x]; });
+            res.ids.forEach((x) => { delete CUSTOM_APPS[x]; delete APPS[x]; });
             document.querySelectorAll('script[data-community]').forEach((s) => {
               if (s.getAttribute('data-community') === url) s.remove();
             });

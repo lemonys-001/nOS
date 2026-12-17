@@ -30,6 +30,12 @@ ln -sf /etc/systemd/system/nos-session.service /etc/systemd/system/multi-user.ta
 echo "nos-hook: session symlink rc=$?"
 ln -sf /etc/systemd/system/nos-bridge.service /etc/systemd/system/multi-user.target.wants/nos-bridge.service
 ln -sf /lib/systemd/system/bluetooth.service /etc/systemd/system/multi-user.target.wants/bluetooth.service
+for svc in NetworkManager.service; do
+  for d in /lib/systemd/system /usr/lib/systemd/system; do
+    [ -e "$d/$svc" ] && ln -sf "$d/$svc" /etc/systemd/system/multi-user.target.wants/$svc
+  done
+done
+echo "nos-hook: NetworkManager enable rc=$?"
 echo "nos-hook: bridge symlink rc=$?"
 ln -sf /etc/systemd/system/nos-autoinstall.service /etc/systemd/system/multi-user.target.wants/nos-autoinstall.service
 ln -sf /etc/systemd/system/nos-debug.service /etc/systemd/system/multi-user.target.wants/nos-debug.service

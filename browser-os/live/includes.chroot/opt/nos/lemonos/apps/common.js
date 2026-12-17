@@ -30,6 +30,9 @@ async function nosDelete(url) {
   }
   return { ok: false, status: 403 };
 }
+async function nosNotify(title, body) {
+  try { await nosPost('/api/notify', { title: title, body: body }); } catch (e) {}
+}
 async function nosGet(url) {
   try {
     const r = await fetch(url);

@@ -1,8 +1,6 @@
 (function () {
   const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>';
   const STORE = 'files';
-  const UPLOADS = 'uploads';
-  const MAX_BYTES = 6 * 1024 * 1024; // shortcut: keeps the base64 data URL under the worker's 10 MB item limit; raise both together
 
   const docIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>';
   const sheetIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 15h16M10 4v16"/></svg>';
@@ -74,58 +72,6 @@
     });
   }
 
-  const uploads = {
-    key: 'uploads',
-    label: 'Uploads',
-    icon: upIcon,
-    isApp: false,
-    async load() {
-      const index = (await Store.get(STORE, UPLOADS, [])) || [];
-      return index.map((it) => ({
-        id: it.id,
-        name: it.name,
-        updated: it.updated || 0,
-        size: it.size,
-        type: it.type,
-        kind: 'uploads'
-      })).sort((a, b) => b.updated - a.updated);
-    },
-    async rename(item, name) {
-      const index = (await Store.get(STORE, UPLOADS, [])) || [];
-      const entry = index.find((x) => x.id === item.id);
-      if (!entry) return;
-      entry.name = name;
-      await Store.set(STORE, UPLOADS, index);
-    },
-    async remove(item) {
-      const index = (await Store.get(STORE, UPLOADS, [])) || [];
-      await Store.set(STORE, UPLOADS, index.filter((x) => x.id !== item.id));
-      await Store.del(STORE, 'blob_' + item.id);
-    },
-    async open(item) {
-      const blob = await Store.get(STORE, 'blob_' + item.id, null);
-      if (!blob || !blob.dataUrl) { UI.toast('File data missing.'); return; }
-      const name = item.name || 'file';
-      if (!UI.isTextFile(name, blob.type)) {
-        if (window.WM && APPS.viewer) WM.open('viewer', { key: item.id, name });
-        else UI.toast('No previewer available.');
-        return;
-      }
-      const choice = await askOpenWith(name);
-      if (!choice) return;
-      if (choice === 'preview') {
-        if (window.WM && APPS.viewer) WM.open('viewer', { key: item.id, name });
-        return;
-      }
-      const text = await UI.textFromData(blob.dataUrl, blob.type);
-      if (choice === 'notes') WM.open('notes', { importText: text, name });
-      else WM.open('code', { importText: text, name });
-    },
-    create() {
-      UI.toast('Use Upload to add files here.');
-    }
-  };
-
   function machineLike(key, label, path, icon) {
     return {
     key,
@@ -149,7 +95,10 @@
         mpath: e.path
       }));
     },
-    async rename() {},
+    async rename(item, name) {
+      const r = await nosPost('/api/files/rename', { path: item.mpath, name: name });
+      if (!r || !r.ok) UI.toast('Could not rename: ' + ((r && r.error) || 'error'));
+    },
     async remove(item) {
       await nosDelete('/api/files?path=' + encodeURIComponent(item.mpath));
     },
@@ -259,11 +208,6 @@
       const statusNote = UI.el('span', 'app-status-grow', '');
       status.append(usage, statusCount, statusNote);
 
-      const progress = UI.el('div', 'fl-progress');
-      const progressFill = UI.el('span', 'fl-progress-fill');
-      progress.appendChild(progressFill);
-      progress.hidden = true;
-
       const placeList = places();
       let place = placeList[0];
       if (win.payload && win.payload.path) {
@@ -285,11 +229,6 @@
         });
         if (added) renderSidebar();
       }).catch(() => {});
-
-      const fileInput = UI.el('input');
-      fileInput.type = 'file';
-      fileInput.multiple = true;
-      fileInput.hidden = true;
 
       function renderSidebar() {
         aside.textContent = '';
@@ -356,27 +295,20 @@
         usageFill.classList.toggle('full', pct >= 0.9);
       }
 
-      function setProgress(p) {
-        progressFill.style.transform = 'scaleX(' + Math.max(0, Math.min(1, p)) + ')';
-      }
-
       function renderList() {
         listEl.textContent = '';
         if (!items.length) {
           const empty = UI.empty(
-            place.isApp ? 'Nothing in ' + place.label : (place.key === 'uploads' ? 'No uploads yet' : 'This folder is empty'),
-            place.isApp ? 'Create something in ' + place.label + ' and it will show up here.' : 'Use Upload to add files.'
+            place.isApp ? 'Nothing in ' + place.label : 'This folder is empty',
+            place.isApp ? 'Create something in ' + place.label + ' and it will show up here.' : 'Use New to create a folder.'
           );
           if (place.isApp) {
             const start = UI.btn('New in ' + place.label, 'primary');
             start.addEventListener('click', () => place.create());
             empty.appendChild(start);
-          } else {
-            const up = UI.btn('Upload files', 'primary');
-            up.addEventListener('click', () => fileInput.click());
-            empty.appendChild(up);
           }
           listEl.appendChild(empty);
+          return;
         }
         items.forEach((item) => {
           const row = UI.el('div', 'app-row' + (selected && selected.id === item.id ? ' sel' : ''));
@@ -399,9 +331,14 @@
       }
 
       const newBtn = UI.btn('New', 'primary');
-      newBtn.addEventListener('click', () => { if (place.isApp) place.create(); else fileInput.click(); });
-      const uploadBtn = UI.btn('Upload', '');
-      uploadBtn.addEventListener('click', () => fileInput.click());
+      newBtn.addEventListener('click', async () => {
+        if (place.isApp) { place.create(); return; }
+        const name = await UI.prompt('New folder name', { value: 'New folder', confirmLabel: 'Create' });
+        if (!name) return;
+        const r = await nosPost('/api/files', { dir: place.path, name: name });
+        if (!r || !r.ok) { UI.toast('Could not create folder: ' + ((r && r.error) || 'error')); return; }
+        await refresh();
+      });
       const openBtn = UI.btn('Open');
       openBtn.addEventListener('click', async () => { if (!selected) { UI.toast('Select an item first.'); return; } await place.open(selected); if (place.browsable) { selected = null; await refresh(); } });
       const renameBtn = UI.btn('Rename');
@@ -422,77 +359,13 @@
         await refresh();
         refreshUsage();
       });
-      const dlBtn = UI.btn('Download');
-      dlBtn.addEventListener('click', async () => {
-        if (!selected) { UI.toast('Select an item first.'); return; }
-        if (place.key !== 'uploads') { UI.toast('Only uploads can be downloaded. Open it to export.'); return; }
-        const blob = await Store.get(STORE, 'blob_' + selected.id, null);
-        if (!blob || !blob.dataUrl) { UI.toast('File data missing.'); return; }
-        await UI.saveFile(selected.name, blob.dataUrl, blob.type);
-      });
       const refreshBtn = UI.iconBtn('Refresh', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-.7 4.6"/><path d="M20 5v6h-6"/></svg>');
       refreshBtn.addEventListener('click', refresh);
 
-      fileInput.addEventListener('change', async () => {
-        const files = Array.from(fileInput.files || []);
-        fileInput.value = '';
-        if (!files.length) return;
-        statusNote.textContent = '';
-        const index = (await Store.get(STORE, UPLOADS, [])) || [];
-        const total = files.length;
-        let done = 0;
-        let added = 0;
-        let skipped = 0;
-        progress.hidden = false;
-        setProgress(0);
-        for (const file of files) {
-          if (file.size > MAX_BYTES) {
-            skipped++;
-            done++;
-            setProgress(done / total);
-            continue;
-          }
-          statusNote.textContent = 'Uploading ' + (done + 1) + ' of ' + total + ' · ' + file.name;
-          const dataUrl = await UI.readAsDataURL(file);
-          const id = UI.uid('file');
-          const entry = { id, name: file.name, type: file.type || 'application/octet-stream', size: file.size, updated: Date.now() };
-          try {
-            await Store.setWithProgress(STORE, 'blob_' + id, { dataUrl, type: entry.type }, (p) => {
-              setProgress((done + p) / total);
-            });
-            index.push(entry);
-            added++;
-          } catch (e) {
-            skipped++;
-          }
-          done++;
-          setProgress(done / total);
-        }
-        progress.hidden = true;
-        setProgress(0);
-        let saved = true;
-        try {
-          await Store.set(STORE, UPLOADS, index);
-        } catch (e) {
-          saved = false;
-        }
-        if (place.key !== 'uploads') await selectPlace(uploads);
-        else await refresh();
-        refreshUsage();
-        if (!saved) {
-          statusNote.textContent = 'Not enough storage — nothing was saved.';
-        } else if (added) {
-          UI.toast('Uploaded ' + added + (added === 1 ? ' file.' : ' files.'));
-          if (skipped) statusNote.textContent = skipped + ' skipped (over ' + UI.fmtBytes(MAX_BYTES) + ').';
-        } else if (skipped) {
-          statusNote.textContent = 'Nothing uploaded — all files exceeded ' + UI.fmtBytes(MAX_BYTES) + '.';
-        }
-      });
-
-      bar.append(newBtn, uploadBtn, UI.sep(), openBtn, renameBtn, delBtn, dlBtn, UI.sep(), refreshBtn, fileInput);
+      bar.append(newBtn, UI.sep(), openBtn, renameBtn, delBtn, UI.sep(), refreshBtn);
       split.append(aside, main);
       main.appendChild(listEl);
-      shell.append(bar, split, progress, status);
+      shell.append(bar, split, status);
       root.appendChild(shell);
 
       (async () => {

@@ -239,6 +239,9 @@ jobs:
           done
           sleep 60   # give Chromium time to render under TCG
 
+          # first boot shows the local account setup: create it over VNC and enter the desktop
+          vncdo -s 127.0.0.1::5901 type ci key tab type ci1234 key tab type ci1234 key return || echo "vnc setup failed"
+          sleep 8
           # drive the real desktop over VNC: capture it, then press Ctrl+Shift+3
           # which is handled by the page and must reach the bridge + scrot
           vncdo -s 127.0.0.1::5901 capture /tmp/vnc-desktop.png || echo "vnc capture 1 failed"
@@ -379,9 +382,10 @@ jobs:
           ACCEL=""
           [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm"
           rm -f disk-boot.log
+          pip install --quiet vncdotool && echo "vncdo installed"
           timeout 1200 qemu-system-x86_64 -machine q35 $ACCEL -cpu max -m 2048 -smp 4 \
             -drive file=disk.qcow2,if=virtio,format=qcow2,index=0 \
-            -display none -monitor unix:/tmp/qmon2.sock,server,nowait \
+            -display none -vnc 127.0.0.1:2 -monitor unix:/tmp/qmon2.sock,server,nowait \
             -netdev user,id=n0 -device e1000,netdev=n0 \
             -serial file:disk-boot.log -no-reboot &
           QPID=$!
@@ -391,6 +395,10 @@ jobs:
           done
           grep -aq "=== nos-debug round" disk-boot.log || { echo "installed system did not boot"; tail -60 disk-boot.log; exit 1; }
           grep -aq "chromium" disk-boot.log && echo "OK   installed disk boots nOS and starts Chromium"
+          sleep 60
+          # installed system first boot: setup wizard over VNC, then the desktop must render
+          vncdo -s 127.0.0.1::5902 type ci key tab type ci1234 key tab type ci1234 key return || echo "vnc setup failed"
+          sleep 8
           echo screendump /tmp/installed.ppm | socat - UNIX-CONNECT:/tmp/qmon2.sock || true
           kill "$QPID" 2>/dev/null || true
           wait "$QPID" 2>/dev/null || true

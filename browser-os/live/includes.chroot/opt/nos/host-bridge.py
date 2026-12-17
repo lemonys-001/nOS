@@ -35,6 +35,7 @@ PORT = 8080
 READ_PREFIXES = ('/home/', '/media/', '/mnt/', '/run/media/', '/opt/', '/srv/',
                  '/tmp/', '/usr/share/', '/var/', '/root/')
 DELETE_PREFIXES = ('/home/', '/media/', '/tmp/')
+WRITE_PREFIXES = ('/home/', '/media/', '/run/media/', '/tmp/')
 SKIP_LISTING = ('/proc', '/sys', '/dev')
 INSTALL_LOCK = threading.Lock()
 INSTALL = {'running': False, 'done': False, 'error': '', 'step': '', 'log': []}
@@ -78,6 +79,21 @@ def xrun(cmd, timeout=15):
     env = dict(os.environ)
     env.update(XENV)
     return run(['runuser', '-u', 'nos', '--'] + cmd, env=env, timeout=timeout)
+
+
+def api_notify(title, body):
+    env = dict(XENV)
+    try:
+        with open('/home/nos/.dbus-addr') as f:
+            addr = f.read().strip()
+        if addr:
+            env['DBUS_SESSION_BUS_ADDRESS'] = addr
+    except OSError:
+        pass
+    cmd = ['runuser', '-u', 'nos', '--', 'env'] + ['%s=%s' % (k, v) for k, v in env.items()] + \
+        ['notify-send', '--app-name=nOS', title or 'nOS', body or '']
+    r = run(cmd, timeout=10)
+    return {'ok': r.returncode == 0, 'error': '' if r.returncode == 0 else (r.stderr or r.stdout or '').strip()[-160:]}
 
 
 def api_brightness():
@@ -498,6 +514,36 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'token': TOKEN})
         if u.path == '/api/drives':
             return self.send_json(api_drives())
+        if u.path == '/api/files':
+            parent = os.path.realpath(str(body.get('dir', '')))
+            name = str(body.get('name', '')).strip()
+            if not name or '/' in name or name in ('.', '..') or name.startswith('.'):
+                return self.send_json({'error': 'bad name'}, 400)
+            if not any(parent.startswith(p) for p in WRITE_PREFIXES):
+                return self.send_json({'error': 'forbidden'}, 403)
+            dest = os.path.join(parent, name)
+            if os.path.exists(dest):
+                return self.send_json({'error': 'already exists'}, 409)
+            r = run(['runuser', '-u', 'nos', '--', 'mkdir', '--', dest])
+            if r.returncode:
+                return self.send_json({'error': (r.stderr or 'mkdir failed').strip()[-200:]}, 400)
+            return self.send_json({'ok': True, 'path': dest})
+        if u.path == '/api/files/rename':
+            src = os.path.realpath(str(body.get('path', '')))
+            name = str(body.get('name', '')).strip()
+            if not name or '/' in name or name in ('.', '..') or name.startswith('.'):
+                return self.send_json({'error': 'bad name'}, 400)
+            if not any(src.startswith(p) for p in WRITE_PREFIXES) or not os.path.exists(src):
+                return self.send_json({'error': 'forbidden'}, 403)
+            dest = os.path.join(os.path.dirname(src), name)
+            if os.path.exists(dest):
+                return self.send_json({'error': 'already exists'}, 409)
+            r = run(['runuser', '-u', 'nos', '--', 'mv', '--', src, dest])
+            if r.returncode:
+                return self.send_json({'error': (r.stderr or 'rename failed').strip()[-200:]}, 400)
+            return self.send_json({'ok': True, 'path': dest})
+        if u.path == '/api/notify':
+            return self.send_json(api_notify(str(body.get('title', ''))[:80], str(body.get('body', ''))[:240]))
         if u.path == '/api/brightness':
             return self.send_json(api_brightness())
         if u.path == '/api/volume':
@@ -673,8 +719,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'error': (r.stderr or r.stdout).strip()[-200:]}, 400)
             return self.send_json({'ok': True})
         if u.path == '/api/wifi/toggle':
-            r = run(['nmcli', 'radio', 'wifi', 'on' if body.get('on') else 'off'])
-            return self.send_json({'ok': r.returncode == 0})
+            want = bool(body.get('on'))
+            r = run(['nmcli', 'radio', 'wifi', 'on' if want else 'off'])
+            if r.returncode:
+                r = run(['rfkill', 'unblock' if want else 'block', 'wifi'])
+            state = api_network()
+            err = '' if r.returncode == 0 else (r.stderr or r.stdout or 'failed').strip()[-160:]
+            return self.send_json({'ok': r.returncode == 0 and state['wifi_on'] == want,
+                                   'wifi_on': state['wifi_on'], 'error': err})
         if u.path == '/api/bluetooth/toggle':
             r = run(['bluetoothctl', 'power', 'on' if body.get('on') else 'off'], timeout=15)
             return self.send_json({'ok': r.returncode == 0})
