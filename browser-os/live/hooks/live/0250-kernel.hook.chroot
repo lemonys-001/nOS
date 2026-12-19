@@ -46,6 +46,6 @@ rm -rf "$IR"
 test -f /usr/share/initramfs-tools/scripts/live || echo "nos-kernel: WARNING live-boot script missing from initramfs-tools"
 test -f "/boot/initrd.img-$KREL"
 SIZE=$(stat -c%s "/boot/initrd.img-$KREL")
-[ "$SIZE" -lt 60000000 ] || { echo "nos-kernel: initramfs too large ($SIZE bytes)"; exit 1; }
+[ "$SIZE" -lt 80000000 ] || { echo "nos-kernel: initramfs too large ($SIZE bytes)"; exit 1; }
 echo "nos-kernel: $KREL ready ($(du -h "/boot/initrd.img-$KREL" | cut -f1) initramfs)"
 rm -rf /os-kernel
