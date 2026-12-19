@@ -13,6 +13,16 @@
     }
   }
 
+  function proxied(url) {
+    try {
+      const u = new URL(url, location.href);
+      if ((u.protocol === 'http:' || u.protocol === 'https:') && u.host !== location.host) {
+        return '/proxy/' + u.protocol.slice(0, -1) + '/' + u.host + u.pathname + u.search;
+      }
+    } catch (e) { /* keep as-is */ }
+    return url;
+  }
+
   function register(opts) {
     const primary = (opts.sources && opts.sources.length ? opts.sources[0].url : opts.url) || opts.url;
     APPS[opts.id] = {
@@ -99,7 +109,7 @@
         clearTimeout(timer);
         veil.remove();
       });
-      frame.src = active.url;
+      frame.src = proxied(active.url);
       stage.append(frame, veil);
       timer = setTimeout(() => {
         msg.textContent = 'Still loading. Use “Open in a new tab” if this pane stays blank.';
@@ -116,5 +126,5 @@
     load();
   }
 
-  window.Embed = { register, mount, hostOf, tools, EXT_ICON };
+  window.Embed = { register, mount, hostOf, proxied, tools, EXT_ICON };
 })();

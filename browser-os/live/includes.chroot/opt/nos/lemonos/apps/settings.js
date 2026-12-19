@@ -15,6 +15,7 @@
     { id: 'network', label: 'Network', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9a12 12 0 0 1 16 0M7 12.5a8 8 0 0 1 10 0M10 16a4 4 0 0 1 4 0"/><circle cx="12" cy="19" r="1"/></svg>' },
     { id: 'storage', label: 'Storage', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg>' },
     { id: 'install', label: 'Install', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="M7.5 9.5 12 14l4.5-4.5"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>' },
+    { id: 'system', label: 'System', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/><path d="M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>' },
     { id: 'about', label: 'About', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>' }
   ];
 
@@ -42,6 +43,7 @@
       let panel = null;
       let live = false;
       let installTimer = null;
+      let sysTimer = null;
       window.addEventListener('nos:settings', (e) => {
         if (!main || !e.detail) return;
         section = e.detail;
@@ -123,11 +125,7 @@
         useBtn.addEventListener('click', () => {
           const css = 'radial-gradient(1200px 900px at 50% 12%, ' + color.value + ' 0%, #0a0b0e 72%)';
           wm().setWallpaper(css, 'custom');
-          try {
-            const cur = JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
-            cur.wallpaperColor = color.value;
-            localStorage.setItem(PREFS_KEY, JSON.stringify(cur));
-          } catch (e) { /* ignore */ }
+          wm().setPref('wallpaperColor', color.value);
           renderMain();
         });
         custom.append(UI.el('span', 'set-row-label', 'Custom'), color, useBtn);
@@ -150,11 +148,7 @@
         reset.addEventListener('click', () => {
           wm().setWallpaper('', '');
           wm().setAccent('');
-          try {
-            const cur = JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
-            delete cur.wallpaperColor;
-            localStorage.setItem(PREFS_KEY, JSON.stringify(cur));
-          } catch (e) { /* ignore */ }
+          wm().setPref('wallpaperColor', null);
           renderMain();
         });
         resetRow.appendChild(reset);
@@ -488,8 +482,125 @@
         panel.appendChild(sec);
       }
 
+      async function renderSystem() {
+        const ver = (await nosGet('/api/version')) || {};
+        const info = block('nOS', 'System version and updates.');
+        const facts = UI.el('dl', 'set-facts');
+        const fact = (k, v) => {
+          const row = UI.el('div', 'set-fact');
+          row.appendChild(UI.el('dt', null, k));
+          row.appendChild(UI.el('dd', null, v));
+          facts.appendChild(row);
+        };
+        fact('Version', ver.version || c.version || '—');
+        fact('State', ver.installed ? 'Installed on this machine' : 'Live session (not installed)');
+        info.appendChild(facts);
+        panel.appendChild(info);
+
+        if (!ver.version) {
+          panel.appendChild(UI.el('p', 'set-hint', 'System controls are only available on the nOS desktop.'));
+          return;
+        }
+
+        const upd = block('System update', 'Downloads the latest nOS image, verifies its checksum, installs it and restarts.');
+        const checkBtn = UI.btn('Check for updates');
+        const msg = UI.el('p', 'set-hint', '');
+        const installBtn = UI.btn('Download and install', 'primary');
+        installBtn.hidden = true;
+        const prog = UI.el('p', 'set-hint', '');
+        const row = UI.el('div', 'set-row');
+        row.append(checkBtn, installBtn);
+        upd.append(row, msg, prog);
+        panel.appendChild(upd);
+
+        let latest = null;
+
+        checkBtn.addEventListener('click', async () => {
+          checkBtn.disabled = true;
+          msg.textContent = 'Checking for updates…';
+          const r = await nosGet('/api/update/check');
+          checkBtn.disabled = false;
+          if (!r || !r.ok) {
+            msg.textContent = (r && r.error) || 'Could not check for updates.';
+            return;
+          }
+          latest = r;
+          if (!r.available) {
+            msg.textContent = 'nOS ' + r.current + ' is up to date.';
+            installBtn.hidden = true;
+            return;
+          }
+          msg.textContent = 'Version ' + r.latest + ' is available' + (r.published ? ' (released ' + new Date(r.published).toLocaleDateString() + ')' : '') + '.' +
+            (r.notes ? ' ' + r.notes.replace(/\s+/g, ' ').slice(0, 300) : '');
+          if (!r.installed) {
+            msg.textContent += ' Install nOS to the disk to receive updates.';
+            return;
+          }
+          installBtn.hidden = false;
+        });
+
+        const status = await nosGet('/api/update/status');
+        const applyStatus = (st) => {
+          if (!st) return;
+          if (st.running) {
+            prog.textContent = (st.stage || 'Working…') + (st.progress ? ' — ' + st.progress + '%' : '');
+            checkBtn.disabled = true;
+            installBtn.hidden = true;
+          } else if (st.error) {
+            prog.textContent = 'Update failed: ' + st.error;
+            checkBtn.disabled = false;
+          } else if (st.done) {
+            prog.textContent = st.stage || 'Update complete.';
+            checkBtn.disabled = false;
+          }
+        };
+        applyStatus(status);
+
+        const pollUpdate = async () => {
+          clearTimeout(sysTimer);
+          const st = await nosGet('/api/update/status');
+          applyStatus(st);
+          if (st && st.running) {
+            sysTimer = setTimeout(pollUpdate, 2000);
+          } else if (st && st.done && !st.error) {
+            UI.toast(st.stage || 'Update installed');
+          }
+        };
+        if (status && status.running) pollUpdate();
+
+        installBtn.addEventListener('click', async () => {
+          const ok = await UI.confirm('Download and install nOS ' + (latest ? latest.latest : '') + '? The computer will restart when it finishes. Your files stay in place.', { confirmLabel: 'Install update' });
+          if (!ok) return;
+          const r = await nosPost('/api/update/install', {});
+          if (!r || !r.ok) {
+            prog.textContent = (r && r.error) || 'Could not start the update.';
+            return;
+          }
+          pollUpdate();
+        });
+
+        const pw = block('Powerwash', 'Resets this PC: removes every account, app setting and file stored on this machine, then restarts.');
+        const pwBtn = UI.btn('Powerwash this PC', 'danger');
+        const pwMsg = UI.el('p', 'set-hint', '');
+        pwBtn.addEventListener('click', async () => {
+          const ok = await UI.confirm('Powerwash removes all accounts, documents, settings and downloaded apps on this machine. This cannot be undone.', { confirmLabel: 'Powerwash' });
+          if (!ok) return;
+          pwBtn.disabled = true;
+          pwMsg.textContent = 'Powerwashing…';
+          try { localStorage.clear(); } catch (e) { /* ignore */ }
+          const r = await nosPost('/api/powerwash', {});
+          if (!r || !r.ok) {
+            pwBtn.disabled = false;
+            pwMsg.textContent = (r && r.error) || 'Could not start the powerwash.';
+          }
+        });
+        pw.append(pwBtn, pwMsg);
+        panel.appendChild(pw);
+      }
+
       function renderMain() {
         clearTimeout(installTimer);
+        clearTimeout(sysTimer);
         main.textContent = '';
         panel = UI.el('div', 'app-scroll set-scroll');
         main.appendChild(panel);
@@ -500,6 +611,7 @@
         else if (section === 'network') renderNetwork();
         else if (section === 'storage') renderStorage();
         else if (section === 'install') renderInstall();
+        else if (section === 'system') renderSystem();
         else renderAbout();
         win.setTitle('Settings');
       }

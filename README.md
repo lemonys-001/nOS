@@ -6,10 +6,10 @@ Inspired by ChromeOS and [LemonOS](https://github.com/lemonys-001/lemonos).
 
 ## Download
 
-The latest ISO is published automatically by GitHub Actions:
+Every build publishes a new versioned release automatically by GitHub Actions:
 
-- **[nOS Browser OS (latest) — release](https://github.com/lemonys-001/nOS/releases/tag/browser-os-latest)**
-- Direct: <https://github.com/lemonys-001/nOS/releases/latest/download/nOS-browser-amd64.iso>
+- **[Releases](https://github.com/lemonys-001/nOS/releases)** — one release per version
+- Latest direct: <https://github.com/lemonys-001/nOS/releases/latest/download/nOS-browser-amd64.iso>
 - Verify: `sha256sum -c SHA256SUMS` (from the same release)
 
 ~1 GB, amd64 (64-bit PCs). Built from a Debian 12 live base.
@@ -50,7 +50,7 @@ sudo bash browser-os/build.sh
 browser-os/run-qemu.sh          # boot it in QEMU
 ```
 
-Requires a Debian/Ubuntu host with `live-build`, `xorriso`, `squashfs-tools`. CI does the same thing: every push touching `browser-os/**` builds the ISO, boot-tests it headlessly in QEMU, and updates the rolling release.
+Requires a Debian/Ubuntu host with `live-build`, `xorriso`, `squashfs-tools`. CI does the same thing: every push touching `browser-os/**` builds the ISO, boot-tests it headlessly in QEMU, and publishes a new versioned release.
 
 ## Legacy: the 32-bit kernel
 
@@ -61,7 +61,7 @@ nOS started as a from-scratch 32-bit graphical kernel (multiboot, GDT/IDT, PS/2 
 ```
 browser-os/          live-build config: packages, Chromium session, start page, CI hooks
 .github/workflows/
-  browser-os.yml     build + QEMU boot-test + rolling release
+  browser-os.yml     build + QEMU boot-test + versioned release
   build-kernel.yml   legacy 32-bit kernel build
 legacy/              the original 32-bit kernel source
 ```

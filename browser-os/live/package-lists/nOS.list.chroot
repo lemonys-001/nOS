@@ -59,3 +59,8 @@ dunst
 alsa-ucm-conf
 firmware-sof-signed
 firmware-misc-nonfree
+xpra
+xauth
+rsync
+plymouth
+plymouth-plugin-script

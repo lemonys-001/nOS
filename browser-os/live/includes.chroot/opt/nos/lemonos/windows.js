@@ -76,10 +76,19 @@ const WM = (() => {
     if (label) label.textContent = record.title;
   }
 
-  function placeWindow(record, desk) {
+  function placeWindow(record, desk, saved) {
     const app = record.app;
-    const width = Math.min(app.width || 760, Math.max(DESKTOP_MIN_W, desk.width - 36));
-    const height = Math.min(app.height || 500, Math.max(DESKTOP_MIN_H, desk.height - 36));
+    const width = Math.min((saved && saved.width) || app.width || 760, Math.max(DESKTOP_MIN_W, desk.width - 36));
+    const height = Math.min((saved && saved.height) || app.height || 500, Math.max(DESKTOP_MIN_H, desk.height - 36));
+    if (saved && typeof saved.left === 'number' && typeof saved.top === 'number') {
+      const left = Math.max(0, Math.min(desk.width - width, saved.left));
+      const top = Math.max(0, Math.min(desk.height - height, saved.top));
+      record.el.style.width = width + 'px';
+      record.el.style.height = height + 'px';
+      record.el.style.left = left + 'px';
+      record.el.style.top = top + 'px';
+      return;
+    }
     const offset = (cascade % 6) * 26;
     cascade += 1;
     const left = Math.max(12, Math.min(desk.width - width - 12, Math.round((desk.width - width) / 2) + offset - 60));
@@ -88,6 +97,22 @@ const WM = (() => {
     record.el.style.height = height + 'px';
     record.el.style.left = left + 'px';
     record.el.style.top = top + 'px';
+  }
+
+  function saveGeometry(record) {
+    if (record.maximized) return;
+    const prefs = readPrefs();
+    const geo = (prefs.geometry && typeof prefs.geometry === 'object') ? prefs.geometry : {};
+    const num = (v) => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+    if (!record.el.style.width) return;
+    geo[record.appId] = {
+      left: num(record.el.style.left),
+      top: num(record.el.style.top),
+      width: num(record.el.style.width),
+      height: num(record.el.style.height)
+    };
+    prefs.geometry = geo;
+    writePrefs(prefs);
   }
 
   function open(appId, payload) {
@@ -130,7 +155,22 @@ const WM = (() => {
     const titleText = el('span', 'win-title-text', app.name);
     titleWrap.appendChild(titleText);
 
-    titlebar.append(traffic, titleWrap, el('div', 'win-spacer'));
+    const btnPin = el('button', 'win-pin');
+    btnPin.type = 'button';
+    btnPin.title = 'Pin to taskbar';
+    btnPin.setAttribute('aria-label', 'Pin ' + app.name + ' to taskbar');
+    btnPin.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 5 3 3H7l3-3-1-5z"/><path d="M12 12v8"/></svg>';
+    const pinnedNow = () => {
+      const pins = readPrefs().pins;
+      return Array.isArray(pins) && pins.indexOf(appId) !== -1;
+    };
+    btnPin.classList.toggle('on', pinnedNow());
+    btnPin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePin(appId);
+      btnPin.classList.toggle('on', pinnedNow());
+    });
+    titlebar.append(traffic, titleWrap, el('div', 'win-spacer'), btnPin);
     const body = el('div', 'win-body');
     const loading = el('div', 'app-loading', 'Loading');
     body.appendChild(loading);
@@ -173,7 +213,8 @@ const WM = (() => {
 
     record.taskEl = createTaskItem(record);
     els.windowsLayer.appendChild(winEl);
-    placeWindow(record, desk);
+    const savedGeo = (readPrefs().geometry || {})[appId];
+    placeWindow(record, desk, savedGeo);
     windows.set(record.id, record);
 
     btnClose.addEventListener('click', (e) => {
@@ -224,6 +265,7 @@ const WM = (() => {
         console.error(e);
       }
     });
+    saveGeometry(record);
     record.el.classList.add('closing');
     record.taskEl.remove();
     windows.delete(record.id);
@@ -326,6 +368,7 @@ const WM = (() => {
       if (!drag || e.pointerId !== drag.id) return;
       drag = null;
       record.el.classList.remove('dragging');
+      saveGeometry(record);
       if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
     };
     handle.addEventListener('pointerup', end);
@@ -381,6 +424,7 @@ const WM = (() => {
       const end = (e) => {
         if (!drag || e.pointerId !== drag.id) return;
         drag = null;
+        saveGeometry(record);
         if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
       };
       handle.addEventListener('pointerup', end);
@@ -395,6 +439,7 @@ const WM = (() => {
       .concat(Object.entries(CUSTOM_APPS))
       .filter(([, app]) => app && app.hidden !== true && !(app.requiresAuth && guest));
 
+    renderPins();
     els.desktopIcons.innerHTML = '';
     els.startGrid.innerHTML = '';
     const emptyNotice = els.desktop.querySelector('.desktop-empty');
@@ -574,9 +619,15 @@ const WM = (() => {
     return typeof CONFIG !== 'undefined' ? CONFIG : {};
   }
 
+  function prefsKey() {
+    const session = Auth.getSession();
+    return session && session.userId ? 'lemon:local:' + session.userId + ':prefs' : PREFS_KEY;
+  }
+
   function readPrefs() {
     try {
-      return JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+      const raw = localStorage.getItem(prefsKey()) || localStorage.getItem(PREFS_KEY);
+      return JSON.parse(raw) || {};
     } catch (e) {
       return {};
     }
@@ -584,10 +635,20 @@ const WM = (() => {
 
   function writePrefs(prefs) {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      localStorage.setItem(prefsKey(), JSON.stringify(prefs));
     } catch (e) {
       /* storage unavailable */
     }
+    const session = Auth.getSession();
+    if (session && session.userId && window.HostState) HostState.savePrefs(session.userId, prefs);
+  }
+
+  function setPref(key, value) {
+    const prefs = readPrefs();
+    if (value === undefined || value === null) delete prefs[key];
+    else prefs[key] = value;
+    writePrefs(prefs);
+    applyPrefs();
   }
 
   function applyPrefs() {
@@ -626,6 +687,44 @@ const WM = (() => {
     applyPrefs();
   }
 
+  function togglePin(appId) {
+    const app = resolveApp(appId);
+    if (!app) return;
+    const prefs = readPrefs();
+    const pins = Array.isArray(prefs.pins) ? prefs.pins.slice() : [];
+    const idx = pins.indexOf(appId);
+    if (idx === -1) pins.push(appId);
+    else pins.splice(idx, 1);
+    prefs.pins = pins;
+    writePrefs(prefs);
+    renderPins();
+    toast(idx === -1 ? 'Pinned ' + (app.shortName || app.name) : 'Unpinned ' + (app.shortName || app.name));
+  }
+
+  function renderPins() {
+    if (!els.taskPins) return;
+    els.taskPins.textContent = '';
+    const pins = readPrefs().pins;
+    if (!Array.isArray(pins) || !pins.length) { els.taskPins.hidden = true; return; }
+    els.taskPins.hidden = false;
+    pins.forEach((id) => {
+      const app = resolveApp(id);
+      if (!app) return;
+      const btn = el('button', 'task-item task-pin');
+      btn.type = 'button';
+      btn.dataset.appId = id;
+      btn.title = app.name;
+      btn.setAttribute('aria-label', 'Open ' + app.name);
+      const wrap = document.createElement('span');
+      wrap.innerHTML = iconMarkup(app);
+      if (wrap.firstElementChild) btn.appendChild(wrap.firstElementChild);
+      btn.appendChild(el('span', 'ti-label', app.shortName || app.name || id));
+      btn.addEventListener('click', () => open(id));
+      btn.addEventListener('contextmenu', (e) => { e.preventDefault(); togglePin(id); });
+      els.taskPins.appendChild(btn);
+    });
+  }
+
   function showScreen(which) {
     if (els.landing) els.landing.hidden = which !== 'landing';
     if (els.lock) els.lock.hidden = which !== 'lock';
@@ -633,7 +732,7 @@ const WM = (() => {
     document.body.style.overflow = which === 'landing' ? '' : 'hidden';
   }
 
-  function enterOS() {
+  async function enterOS() {
     if (!Auth.isSignedIn()) return;
     if (els.oobe) els.oobe.hidden = true;
     if (els.lockScreen) els.lockScreen.hidden = true;
@@ -642,8 +741,12 @@ const WM = (() => {
     els.os.hidden = false;
     els.os.classList.remove('enter');
     els.boot.hidden = false;
+    if (window.HostState && Auth.userId()) {
+      try { await HostState.hydratePrefs(Auth.userId()); } catch (e) { /* offline */ }
+    }
     renderUser();
     applyPrefs();
+    renderPins();
     if (window.CommunityApps) {
       window.CommunityApps.restore().then(() => { if (Auth.isSignedIn()) renderLauncher(); });
     }
@@ -684,6 +787,11 @@ const WM = (() => {
       });
       els.lockPicker.appendChild(b);
     });
+    const guest = el('button', 'lock-pick lock-guest', 'Guest');
+    guest.type = 'button';
+    guest.title = 'Temporary session; everything is erased when you sign out';
+    guest.addEventListener('click', () => Auth.signInGuest());
+    els.lockPicker.appendChild(guest);
     const add = el('button', 'lock-pick', 'New user');
     add.type = 'button';
     add.addEventListener('click', () => showOOBE(true));
@@ -778,6 +886,8 @@ const WM = (() => {
   }
 
   function lock() {
+    const session = Auth.getSession();
+    if (session && session.ephemeral) Auth.wipeGuest();
     closeWindows();
     const current = Auth.userId();
     Auth.endSession();
@@ -793,6 +903,7 @@ const WM = (() => {
     els.desktopIcons = $('desktop-icons');
     els.windowsLayer = $('windows-layer');
     els.taskItems = $('task-items');
+    els.taskPins = $('task-pins');
     els.startBtn = $('start-btn');
     els.startMenu = $('start-menu');
     els.startGrid = $('start-grid');
@@ -907,6 +1018,9 @@ const WM = (() => {
     setWallpaper,
     setAccent,
     getPrefs: readPrefs,
+    setPref,
+    togglePin,
+    renderPins,
     applyPrefs,
     windows
   };

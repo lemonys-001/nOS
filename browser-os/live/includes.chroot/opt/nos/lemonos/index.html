@@ -151,6 +151,7 @@
       <svg class="wheel" viewBox="0 0 100 100" aria-hidden="true"><use href="#lemon-wheel"></use></svg>
       Start
     </button>
+    <div class="task-pins" id="task-pins" aria-label="Pinned apps" hidden></div>
     <div class="task-items" id="task-items" aria-label="Open windows"></div>
     <div class="tray">
       <button class="tray-btn" id="tb-battery" type="button" aria-label="Power and battery">
@@ -178,6 +179,7 @@
     <div class="lock-inner">
       <div class="lock-brand">nOS</div>
       <div class="lock-time tabular" id="lock-time">--:--</div>
+      <div class="lock-version" id="lock-version"></div>
       <div class="lock-user" id="lock-user"></div>
       <form class="lock-form" id="lock-form" autocomplete="off">
         <input class="lock-input" id="lock-pass" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password">
@@ -229,6 +231,8 @@
 <script src="apps/video.js"></script>
 <script src="apps/artcraft.js"></script>
 <script src="apps/craft.js"></script>
+<script src="apps/terminal.js"></script>
+<script src="apps/linux.js"></script>
 <script>
 (function () {
   WM.init();
@@ -249,9 +253,23 @@
     });
   });
 
-  Auth.endSession();
-  if (Auth.users().length) WM.showLock();
-  else WM.showOOBE();
+  (async function boot() {
+    Auth.endSession();
+    if (window.HostState) {
+      try { await HostState.hydrateUsers(); } catch (e) { /* offline */ }
+    }
+    const st = await nosGet('/api/status');
+    const installed = !!(st && st.installed);
+    const ver = await nosGet('/api/version');
+    const tag = document.getElementById('lock-version');
+    if (tag && ver && ver.version) tag.textContent = 'nOS ' + ver.version;
+    if (installed) {
+      if (Auth.users().length) WM.showLock();
+      else WM.showOOBE();
+    } else {
+      Auth.signInGuest();
+    }
+  })();
 })();
 </script>
 </body>

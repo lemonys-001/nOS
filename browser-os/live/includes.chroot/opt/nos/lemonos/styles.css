@@ -4312,3 +4312,87 @@ button {
   font-size: 13px;
   line-height: 1.5;
 }
+
+/* ---------- Pins, guest, terminal, system ---------- */
+
+.task-pins {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+  margin-right: 4px;
+  border-right: 1px solid var(--rule-soft);
+}
+
+.task-pins[hidden] {
+  display: none;
+}
+
+.task-pin {
+  max-width: 150px;
+}
+
+.task-pin::after {
+  display: none;
+}
+
+.win-pin {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.win-pin svg {
+  width: 15px;
+  height: 15px;
+}
+
+.win-pin:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
+.win-pin.on {
+  color: var(--accent);
+}
+
+.win-pin:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.lock-version {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.lock-guest {
+  border-style: dashed;
+}
+
+.term-host {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px;
+  background: #0b0c0f;
+  overflow: hidden;
+}
+
+.term-host .xterm {
+  height: 100%;
+}
+
+.linux-frame-wrap {
+  flex: 1;
+  min-height: 0;
+  background: #000;
+}

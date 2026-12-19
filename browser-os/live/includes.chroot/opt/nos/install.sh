@@ -68,6 +68,8 @@ unsquashfs -f -d /target "$SQFS" >/tmp/nos-unsquash.log 2>&1 || {
 # do this before /run is bind-mounted or it wipes the live system's mounts.
 # Keep /lib/live/boot: the initramfs hook needs it for later kernel upgrades.
 rm -rf /target/lib/live/mount /target/run/live
+mkdir -p /target/etc/nos
+printf 'installed\n' > /target/etc/nos/installed
 
 mkdir -p /target/boot/efi
 mount "${P}2" /target/boot/efi

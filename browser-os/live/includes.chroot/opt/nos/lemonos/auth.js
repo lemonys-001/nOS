@@ -140,21 +140,34 @@ const Auth = {
     }
   },
 
+  wipeGuest() {
+    const prefix = 'lemon:local:guest:';
+    const drop = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) drop.push(k);
+    }
+    drop.forEach((k) => localStorage.removeItem(k));
+    localStorage.removeItem('lemon:cache:guest');
+  },
+
   signInGuest() {
-    const rand = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2))
-      .replace(/[^a-z0-9]/gi, '')
-      .slice(0, 16);
+    this.wipeGuest();
     this._saveSession({
-      userId: 'guest_' + rand,
+      userId: 'guest',
+      username: 'Guest',
       provider: 'guest',
-      name: 'nOS',
+      name: 'Guest',
       email: '',
       picture: '',
-      exp: 0
+      exp: 0,
+      ephemeral: true
     });
   },
 
   signOut() {
+    const s = this.getSession();
+    if (s && s.ephemeral) this.wipeGuest();
     localStorage.removeItem(this.SESSION_KEY);
     if (this._firebase) this._firebase.auth().signOut().catch(() => {});
     document.dispatchEvent(new CustomEvent('nos:signout'));
@@ -345,6 +358,7 @@ const Auth = {
     if (!users.length) this._migrateLegacy(id);
     users.push(user);
     this._saveUsers(users);
+    if (typeof window !== 'undefined' && window.HostState) HostState.pushUsers();
     return { ok: true, user };
   },
 
@@ -614,5 +628,71 @@ const Store = {
     }
     if (cached) return { used: cached.used, quota: cached.quota, local: false, cached: true };
     return null;
+  }
+};
+
+const HostState = {
+  _pushTimer: null,
+
+  _statePath(userId, app, key) {
+    return '/api/state/' + encodeURIComponent(userId) + '/' +
+      encodeURIComponent(app) + '/' + encodeURIComponent(key || 'all');
+  },
+
+  async hydrateUsers() {
+    let remote = [];
+    try {
+      const r = await fetch('/api/users');
+      if (r.ok) {
+        const body = await r.json();
+        remote = Array.isArray(body.users) ? body.users : [];
+      }
+    } catch (e) { return; }
+    const local = Auth.users();
+    if (!local.length && remote.length) Auth._saveUsers(remote);
+    else if (local.length && !remote.length) this.pushUsers();
+  },
+
+  async pushUsers() {
+    try {
+      const t = (typeof nosToken === 'function') ? await nosToken() : '';
+      await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-NOS-Token': t || '' },
+        body: JSON.stringify(Auth.users())
+      });
+    } catch (e) { /* host unavailable */ }
+  },
+
+  prefsKey(userId) {
+    return 'lemon:local:' + userId + ':prefs';
+  },
+
+  async hydratePrefs(userId) {
+    if (!userId || userId === 'guest') return;
+    try {
+      const r = await fetch('/api/state/' + encodeURIComponent(userId));
+      if (!r.ok) return;
+      const body = await r.json();
+      const prefs = body && body.ok && body.data && body.data.prefs && body.data.prefs.all;
+      if (prefs && typeof prefs === 'object') {
+        localStorage.setItem(this.prefsKey(userId), JSON.stringify(prefs));
+      }
+    } catch (e) { /* host unavailable */ }
+  },
+
+  savePrefs(userId, prefs) {
+    if (!userId || userId === 'guest') return;
+    clearTimeout(this._pushTimer);
+    this._pushTimer = setTimeout(async () => {
+      try {
+        const t = (typeof nosToken === 'function') ? await nosToken() : '';
+        await fetch(this._statePath(userId, 'prefs', 'all'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-NOS-Token': t || '' },
+          body: JSON.stringify(prefs || {})
+        });
+      } catch (e) { /* host unavailable */ }
+    }, 400);
   }
 };

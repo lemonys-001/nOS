@@ -25,11 +25,14 @@ lb config \
   --iso-application "nOS" \
   --iso-publisher "nOS" \
   --iso-volume "nOS" \
-  --bootappend-live "boot=live components quiet loglevel=3 console=tty0 console=ttyS0,115200"
+  --bootappend-live "boot=live components quiet loglevel=3 console=tty0 console=ttyS0,115200 splash"
 
 cp -a "$ROOT/live/package-lists" config/
 cp -a "$ROOT/live/includes.chroot" config/
 cp -a "$ROOT/live/hooks" config/
+if [ -d "$ROOT/live/bootloaders" ]; then
+  cp -a "$ROOT/live/bootloaders" config/
+fi
 # our own kernel build (CI artifact): installed into the chroot by the hook
 if [ -f "$ROOT/live/kernel/bzImage" ]; then
   mkdir -p config/includes.chroot/os-kernel
@@ -42,6 +45,15 @@ fi
 mkdir -p config/bootloaders/isolinux
 printf 'include menu.cfg\ndefault vesamenu.c32\nprompt 0\ntimeout 30\n' \
   > config/bootloaders/isolinux/isolinux.cfg
+
+mkdir -p config/includes.chroot/etc/nos
+printf '%s\n' "${NOS_VERSION:-1.0.0}" > config/includes.chroot/etc/nos/version
+
+echo "Fetching xterm.js..."
+mkdir -p config/includes.chroot/opt/nos/lemonos/vendor
+curl -fsSL -o config/includes.chroot/opt/nos/lemonos/vendor/xterm.js https://unpkg.com/@xterm/xterm@5.5.0/lib/xterm.js
+curl -fsSL -o config/includes.chroot/opt/nos/lemonos/vendor/xterm.css https://unpkg.com/@xterm/xterm@5.5.0/css/xterm.css
+curl -fsSL -o config/includes.chroot/opt/nos/lemonos/vendor/addon-fit.js https://unpkg.com/@xterm/addon-fit@0.10.0/lib/addon-fit.js
 
 # bundle the ArtCraft creative suite offline (fetched at build time, ~280 MB)
 echo "Fetching ArtCraft suite for offline bundling..."

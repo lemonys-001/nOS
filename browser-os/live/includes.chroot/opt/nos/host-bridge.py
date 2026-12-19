@@ -12,18 +12,30 @@ read-only machine facts plus the disk installer:
   GET  /api/install/status installer progress
   POST /api/reboot         reboot the machine
 """
+import base64
+import fcntl
 import glob
+import hashlib
+import html
 import pwd
 import json
 import os
 import re
 import secrets
+import select
+import shlex
 import shutil
+import socket
+import struct
 import subprocess
+import sys
+import termios
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs, unquote
+from urllib.parse import urlparse, parse_qs, unquote, urljoin, quote
 
 DOCROOT = '/opt/nos'
 TOKEN = secrets.token_hex(16)
@@ -39,6 +51,17 @@ WRITE_PREFIXES = ('/home/', '/media/', '/run/media/', '/tmp/')
 SKIP_LISTING = ('/proc', '/sys', '/dev')
 INSTALL_LOCK = threading.Lock()
 INSTALL = {'running': False, 'done': False, 'error': '', 'step': '', 'log': []}
+VERSION_FILE = '/etc/nos/version'
+INSTALLED_MARKER = '/etc/nos/installed'
+STATE_DIR = '/var/lib/nos/state'
+USERS_FILE = '/var/lib/nos/users.json'
+RELEASES_URL = 'https://api.github.com/repos/lemonys-001/nOS/releases/latest'
+UPDATE_URL = 'https://github.com/lemonys-001/nOS/releases/latest/download/'
+UPDATE = {'running': False, 'done': False, 'stage': '', 'progress': 0, 'error': ''}
+UPDATE_LOCK = threading.Lock()
+LINUX_APPS = {}
+LINUX_LOCK = threading.Lock()
+LINUX_SEQ = [0]
 
 
 def log(msg):
@@ -458,6 +481,472 @@ def safe_path(qs, prefixes):
     return path
 
 
+def read_version():
+    try:
+        with open(VERSION_FILE) as f:
+            return f.read().strip() or '0.0.0'
+    except OSError:
+        return '0.0.0'
+
+
+def is_installed():
+    return os.path.exists(INSTALLED_MARKER)
+
+
+def _safe_id(value):
+    return bool(re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', value or ''))
+
+
+def _state_path(user):
+    return os.path.join(STATE_DIR, user + '.json')
+
+
+def load_state(user):
+    try:
+        with open(_state_path(user)) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(user, data):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = _state_path(user) + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(data, f)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, _state_path(user))
+
+
+def load_users():
+    try:
+        with open(USERS_FILE) as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_users(users):
+    os.makedirs(os.path.dirname(USERS_FILE), exist_ok=True)
+    tmp = USERS_FILE + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(users, f)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, USERS_FILE)
+
+
+PROXY_SKIP_HEADERS = ('x-frame-options', 'content-security-policy',
+                      'content-security-policy-report-only', 'strict-transport-security',
+                      'content-encoding', 'content-length', 'transfer-encoding',
+                      'connection', 'keep-alive', 'cross-origin-opener-policy',
+                      'cross-origin-embedder-policy', 'cross-origin-resource-policy')
+
+
+def _clean_cookie(value):
+    parts = [p.strip() for p in value.split(';')]
+    keep = [parts[0]]
+    for p in parts[1:]:
+        low = p.lower()
+        if low.startswith(('domain=', 'secure', 'samesite=none')):
+            continue
+        keep.append(p)
+    return '; '.join(keep)
+
+
+def _rewrite_css_urls(text, prefix):
+    return re.sub(r"""url\(\s*(['"]?)/(?!/)\s*""",
+                  lambda m: 'url(' + m.group(1) + prefix + '/', text)
+
+
+def proxy_rewrite(data, ctype, final_url, prefix):
+    if 'html' not in ctype and 'css' not in ctype:
+        return data
+    text = data.decode('utf-8', 'replace')
+    if 'html' in ctype:
+        base = prefix + '/'
+        text = re.sub(r"""(?i)(<head[^>]*>)""",
+                      lambda m: m.group(1) + '<base href="' + html.escape(base, quote=True) + '">',
+                      text, count=1)
+        text = re.sub(r"""(\b(?:href|src|action|poster)=["'])/(?!/)""",
+                      lambda m: m.group(1) + prefix + '/', text)
+        text = re.sub(r"""(url\(\s*['"]?)/(?!/)""",
+                      lambda m: m.group(1) + prefix + '/', text)
+    else:
+        text = _rewrite_css_urls(text, prefix)
+    return text.encode('utf-8')
+
+
+def proxy_request(method, target, req_headers, body, client):
+    """Fetch target through the host and return a frameable response."""
+    url = target
+    headers = {'User-Agent': req_headers.get('User-Agent') or 'Mozilla/5.0 (X11; Linux x86_64) nOS',
+               'Accept': req_headers.get('Accept') or '*/*',
+               'Accept-Language': req_headers.get('Accept-Language') or 'en-US,en;q=0.8',
+               'Accept-Encoding': 'identity'}
+    for h in ('Cookie', 'Range', 'Content-Type'):
+        if req_headers.get(h):
+            headers[h] = req_headers[h]
+    try:
+        req = urllib.request.Request(url, data=body, headers=headers, method=method)
+        try:
+            resp = urllib.request.urlopen(req, timeout=30)
+        except urllib.error.HTTPError as e:
+            resp = e
+        status = getattr(resp, 'status', None) or getattr(resp, 'code', 200)
+        final = resp.geturl()
+        up_headers = resp.headers
+        raw = resp.read() if method != 'HEAD' else b''
+        try:
+            resp.close()
+        except Exception:
+            pass
+    except Exception as e:  # noqa: BLE001 - surface proxy failures as JSON
+        return client.send_json({'error': 'proxy failed: ' + str(e)[-160:]}, 502)
+    ctype = up_headers.get('Content-Type', 'application/octet-stream')
+    parsed = urlparse(final)
+    prefix = '/proxy/' + parsed.scheme + '/' + parsed.netloc
+    out = proxy_rewrite(raw, ctype, final, prefix)
+    client.send_response(status)
+    client.send_header('Content-Type', ctype)
+    skip = set(PROXY_SKIP_HEADERS) | {'set-cookie', 'location', 'content-type'}
+    for k, v in up_headers.items():
+        if k.lower() in skip:
+            continue
+        client.send_header(k, v)
+    loc = up_headers.get('Location')
+    if loc:
+        if loc.startswith('/'):
+            client.send_header('Location', prefix + loc)
+        elif loc.startswith(('http://', 'https://')):
+            p2 = urlparse(loc)
+            client.send_header('Location', '/proxy/' + p2.scheme + '/' + p2.netloc +
+                               (p2.path or '/') + (('?' + p2.query) if p2.query else ''))
+        else:
+            client.send_header('Location', loc)
+    for c in (up_headers.get_all('Set-Cookie') or []):
+        client.send_header('Set-Cookie', _clean_cookie(c))
+    client.send_header('Content-Length', str(len(out)))
+    client.end_headers()
+    if method != 'HEAD':
+        client.wfile.write(out)
+
+
+def _ws_frame(opcode, payload=b''):
+    head = bytearray([0x80 | opcode])
+    n = len(payload)
+    if n < 126:
+        head.append(n)
+    elif n < 65536:
+        head.append(126)
+        head += struct.pack('>H', n)
+    else:
+        head.append(127)
+        head += struct.pack('>Q', n)
+    return bytes(head) + payload
+
+
+def _ws_frames(buf):
+    """Parse complete websocket frames from buf; return (frames, rest)."""
+    frames = []
+    while len(buf) >= 2:
+        b0, b1 = buf[0], buf[1]
+        opcode = b0 & 0x0F
+        masked = bool(b1 & 0x80)
+        length = b1 & 0x7F
+        pos = 2
+        if length == 126:
+            if len(buf) < 4:
+                break
+            length = struct.unpack('>H', buf[2:4])[0]
+            pos = 4
+        elif length == 127:
+            if len(buf) < 10:
+                break
+            length = struct.unpack('>Q', buf[2:10])[0]
+            pos = 10
+        mask = None
+        if masked:
+            if len(buf) < pos + 4:
+                break
+            mask = buf[pos:pos + 4]
+            pos += 4
+        if len(buf) < pos + length:
+            break
+        payload = bytearray(buf[pos:pos + length])
+        if mask:
+            for i in range(len(payload)):
+                payload[i] ^= mask[i % 4]
+        frames.append((opcode, bytes(payload)))
+        buf = buf[pos + length:]
+    return frames, buf
+
+
+def _free_port():
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def api_linux_launch(body):
+    cmd = str(body.get('cmd') or '').strip()
+    name = str(body.get('name') or cmd).strip()[:60] or 'Linux app'
+    if not cmd or len(cmd) > 300:
+        return {'error': 'enter a command'}, 400
+    try:
+        argv = shlex.split(cmd)
+    except ValueError as e:
+        return {'error': 'bad command: ' + str(e)}, 400
+    exe = argv[0] if argv else ''
+    if not exe or (not os.path.isabs(exe) and not shutil.which(exe)):
+        return {'error': 'program not found: ' + exe}, 404
+    if not shutil.which('xpra'):
+        return {'error': 'xpra is not installed on this machine'}, 501
+    with LINUX_LOCK:
+        LINUX_SEQ[0] += 1
+        app_id = 'x%d' % LINUX_SEQ[0]
+        port = _free_port()
+        disp = ':%d' % (100 + LINUX_SEQ[0])
+        env = ['HOME=/home/nos', 'USER=nos', 'LOGNAME=nos', 'DISPLAY=' + disp,
+               'XDG_RUNTIME_DIR=/run/user/1000',
+               'PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin']
+        xcmd = ['runuser', '-u', 'nos', '--', 'env'] + env + [
+            'xpra', 'start', disp, '--daemon=no',
+            '--bind-tcp=127.0.0.1:%d' % port, '--tcp-auth=none', '--html=on',
+            '--mdns=no', '--pulseaudio=no', '--notifications=no',
+            '--start-child=' + cmd, '--exit-with-children']
+        try:
+            proc = subprocess.Popen(xcmd, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            return {'error': 'could not start xpra: ' + str(e)}, 500
+        LINUX_APPS[app_id] = {'pid': proc.pid, 'port': port, 'display': disp,
+                              'cmd': cmd, 'name': name, 'proc': proc}
+        threading.Thread(target=_reap_linux, args=(app_id, proc), daemon=True).start()
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            with LINUX_LOCK:
+                LINUX_APPS.pop(app_id, None)
+            return {'error': 'xpra exited before the display was ready'}, 500
+        s = socket.socket()
+        s.settimeout(0.5)
+        try:
+            if s.connect_ex(('127.0.0.1', port)) == 0:
+                return {'ok': True, 'id': app_id, 'name': name,
+                        'url': 'http://127.0.0.1:%d/' % port, 'cmd': cmd}, 200
+        finally:
+            s.close()
+        time.sleep(0.3)
+    return {'error': 'timed out waiting for the xpra display'}, 504
+
+
+def _reap_linux(app_id, proc):
+    proc.wait()
+    with LINUX_LOCK:
+        rec = LINUX_APPS.get(app_id)
+        if rec and rec.get('proc') is proc:
+            LINUX_APPS.pop(app_id, None)
+
+
+def api_linux_stop(app_id):
+    with LINUX_LOCK:
+        rec = LINUX_APPS.pop(str(app_id or ''), None)
+    if not rec:
+        return {'ok': True}
+    proc = rec.get('proc')
+    try:
+        os.killpg(proc.pid, 15)
+        proc.wait(timeout=5)
+    except Exception:
+        try:
+            os.killpg(proc.pid, 9)
+        except OSError:
+            pass
+    return {'ok': True}
+
+
+def api_linux_list():
+    with LINUX_LOCK:
+        return {'apps': [{'id': k, 'name': v['name'], 'cmd': v['cmd'],
+                          'port': v['port'], 'url': 'http://127.0.0.1:%d/' % v['port']}
+                         for k, v in LINUX_APPS.items()]}
+
+
+def _ver_tuple(v):
+    nums = [int(x) for x in re.findall(r'\d+', str(v or ''))][:3]
+    nums += [0] * (3 - len(nums))
+    return tuple(nums)
+
+
+def _release_info():
+    req = urllib.request.Request(RELEASES_URL, headers={
+        'User-Agent': 'nOS-updater', 'Accept': 'application/vnd.github+json'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        data = json.load(r)
+    tag = str(data.get('tag_name') or '')
+    assets = data.get('assets') or []
+    iso = next((a for a in assets if a.get('name') == 'nOS-browser-amd64.iso'), None)
+    sums = next((a for a in assets if a.get('name') == 'SHA256SUMS'), None)
+    return {'tag': tag, 'version': tag.lstrip('vV'), 'notes': data.get('body') or '',
+            'published': data.get('published_at') or '',
+            'iso': iso.get('browser_download_url') if iso else None,
+            'iso_size': iso.get('size') if iso else 0,
+            'sums': sums.get('browser_download_url') if sums else None}
+
+
+def api_update_check():
+    cur = read_version()
+    try:
+        rel = _release_info()
+    except Exception as e:  # noqa: BLE001
+        return {'ok': False, 'current': cur, 'installed': is_installed(),
+                'error': 'could not reach GitHub: ' + str(e)[-160:]}
+    if not rel['iso']:
+        return {'ok': False, 'current': cur, 'installed': is_installed(),
+                'error': 'the latest release has no ISO asset'}
+    return {'ok': True, 'current': cur, 'latest': rel['version'], 'tag': rel['tag'],
+            'installed': is_installed(),
+            'available': _ver_tuple(rel['version']) > _ver_tuple(cur),
+            'notes': rel['notes'][:600], 'published': rel['published']}
+
+
+def api_update_install():
+    if not is_installed():
+        return {'error': 'updates apply to an installed nOS; boot the installed system first'}, 400
+    with UPDATE_LOCK:
+        if UPDATE['running']:
+            return {'error': 'an update is already running'}, 409
+        UPDATE.update(running=True, done=False, stage='checking', progress=0, error='')
+    threading.Thread(target=do_update, daemon=True).start()
+    return {'ok': True}, 200
+
+
+def _set_update(**kw):
+    with UPDATE_LOCK:
+        UPDATE.update(kw)
+
+
+def do_update():
+    log('update: start')
+    try:
+        _set_update(stage='checking for the latest release')
+        rel = _release_info()
+        if _ver_tuple(rel['version']) <= _ver_tuple(read_version()):
+            _set_update(running=False, done=True, stage='already up to date')
+            return
+        if not rel['iso'] or not rel['sums']:
+            raise RuntimeError('release is missing the ISO or checksums')
+        iso_path = '/var/tmp/nos-update.iso'
+        _set_update(stage='downloading ' + rel['version'], progress=0)
+        total = int(rel['iso_size'] or 0)
+        got = 0
+        req = urllib.request.Request(rel['iso'], headers={'User-Agent': 'nOS-updater'})
+        with urllib.request.urlopen(req, timeout=60) as r, open(iso_path, 'wb') as f:
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+                got += len(chunk)
+                if total:
+                    _set_update(progress=int(100 * got / total))
+        h = hashlib.sha256()
+        with open(iso_path, 'rb') as f:
+            for chunk in iter(lambda: f.read(1 << 20), b''):
+                h.update(chunk)
+        digest = h.hexdigest()
+        _set_update(stage='verifying checksum', progress=100)
+        req = urllib.request.Request(rel['sums'], headers={'User-Agent': 'nOS-updater'})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            sums = r.read().decode('utf-8', 'replace')
+        expected = ''
+        for line in sums.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[-1].lstrip('*') == 'nOS-browser-amd64.iso':
+                expected = parts[0].lower()
+        if not expected or expected != digest:
+            raise RuntimeError('SHA256SUMS does not match the downloaded ISO')
+        _set_update(stage='installing the system image', progress=100)
+        subprocess.run(['systemctl', 'stop', 'nos-session'], timeout=30)
+        mnt = '/mnt/nos-update'
+        newroot = '/var/tmp/nos-newroot'
+        os.makedirs(mnt, exist_ok=True)
+        shutil.rmtree(newroot, ignore_errors=True)
+        os.makedirs(newroot, exist_ok=True)
+        if subprocess.run(['mount', '-o', 'loop,ro', iso_path, mnt]).returncode != 0:
+            raise RuntimeError('could not mount the downloaded ISO')
+        try:
+            sq = os.path.join(mnt, 'live', 'filesystem.squashfs')
+            r = subprocess.run(['unsquashfs', '-f', '-d', newroot, sq],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if r.returncode != 0:
+                raise RuntimeError('could not unpack the new system image')
+            r = subprocess.run(['rsync', '-aHAX', '--delete',
+                                '--exclude=/home', '--exclude=/var/lib/nos',
+                                '--exclude=/var/tmp', '--exclude=/proc', '--exclude=/sys',
+                                '--exclude=/dev', '--exclude=/run', '--exclude=/tmp',
+                                '--exclude=/mnt', '--exclude=/media', '--exclude=/lost+found',
+                                '--exclude=/boot/grub', '--exclude=/boot/efi',
+                                '--exclude=/etc/fstab', '--exclude=/etc/fstab.d',
+                                '--exclude=/etc/nos/installed',
+                                newroot + '/', '/'])
+            if r.returncode != 0:
+                raise RuntimeError('rsync failed with code %s' % r.returncode)
+        finally:
+            subprocess.run(['umount', mnt], timeout=30)
+        os.remove(iso_path)
+        shutil.rmtree(newroot, ignore_errors=True)
+        with open(VERSION_FILE, 'w') as f:
+            f.write(rel['version'] + '\n')
+        _set_update(stage='restarting into ' + rel['version'], progress=100, done=True)
+        subprocess.run(['sync'], timeout=60)
+        log('update: installed ' + rel['version'] + ', rebooting')
+        subprocess.Popen(['systemctl', 'reboot'])
+    except Exception as e:  # noqa: BLE001 - report any failure to the UI
+        log('update: ERROR ' + str(e))
+        _set_update(running=False, error=str(e), stage='failed')
+
+
+POWERWASH = {'running': False, 'error': ''}
+
+
+def do_powerwash():
+    log('powerwash: wiping user data')
+    try:
+        for name in os.listdir('/var/lib/nos'):
+            p = os.path.join('/var/lib/nos', name)
+            if os.path.isdir(p) and not os.path.islink(p):
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        home = '/home/nos'
+        for name in os.listdir(home):
+            p = os.path.join(home, name)
+            if os.path.isdir(p) and not os.path.islink(p):
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        pw = pwd.getpwnam('nos')
+        os.chown(home, pw.pw_uid, pw.pw_gid)
+        os.chmod(home, 0o750)
+        subprocess.run(['sync'], timeout=60)
+        subprocess.Popen(['systemctl', 'reboot'])
+    except Exception as e:  # noqa: BLE001
+        POWERWASH['error'] = str(e)
+        log('powerwash: ERROR ' + str(e))
+    POWERWASH['running'] = False
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -482,12 +971,144 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.origin_ok():
             return self.send_json({'error': 'bad origin'}, 403)
+        u0 = urlparse(self.path)
+        if u0.path.startswith('/proxy/'):
+            target, _ = self._proxy_target(u0)
+            if not target:
+                return self.send_json({'error': 'bad proxy target'}, 400)
+            return proxy_request('GET', target, self.headers, None, self)
+        if u0.path == '/ws/terminal':
+            return self.ws_terminal(parse_qs(u0.query))
         t0 = time.time()
         log('GET %s start' % self.path.split('?')[0])
         try:
             return self._do_GET()
         finally:
             log('GET %s done %dms' % (self.path.split('?')[0], (time.time() - t0) * 1000))
+
+    def _proxy_target(self, u):
+        rest = u.path[len('/proxy/'):]
+        parts = rest.split('/', 2)
+        if len(parts) < 2 or parts[0] not in ('http', 'https') or not parts[1]:
+            return None, None
+        scheme, netloc = parts[0], parts[1]
+        path = '/' + parts[2] if len(parts) > 2 else '/'
+        target = scheme + '://' + netloc + path
+        if u.query:
+            target += '?' + u.query
+        return target, '/proxy/' + scheme + '/' + netloc
+
+    def proxy_post(self, u):
+        target, _ = self._proxy_target(u)
+        if not target:
+            return self.send_json({'error': 'bad proxy target'}, 400)
+        length = int(self.headers.get('Content-Length') or 0)
+        if length > 16 * 1024 * 1024:
+            return self.send_json({'error': 'body too large'}, 413)
+        body = self.rfile.read(length) if length else None
+        return proxy_request('POST', target, self.headers, body, self)
+
+    def ws_terminal(self, qs):
+        key = self.headers.get('Sec-WebSocket-Key')
+        if (not key or self.headers.get('Upgrade', '').lower() != 'websocket'
+                or qs.get('t', [''])[0] != TOKEN):
+            return self.send_json({'error': 'unauthorized'}, 403)
+        accept = base64.b64encode(hashlib.sha1(
+            (key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()
+        self.send_response(101)
+        self.send_header('Upgrade', 'websocket')
+        self.send_header('Connection', 'Upgrade')
+        self.send_header('Sec-WebSocket-Accept', accept)
+        self.end_headers()
+        self.close_connection = True
+        try:
+            pw = pwd.getpwnam('nos')
+        except KeyError:
+            return
+        pid, fd = __import__('pty').fork()
+        if pid == 0:
+            try:
+                os.setgid(pw.pw_gid)
+                try:
+                    os.setgroups([])
+                except OSError:
+                    pass
+                os.setuid(pw.pw_uid)
+                os.chdir(pw.pw_dir)
+                os.environ.clear()
+                os.environ.update({'HOME': pw.pw_dir, 'USER': 'nos', 'LOGNAME': 'nos',
+                                   'SHELL': '/bin/bash', 'TERM': 'xterm-256color',
+                                   'PATH': '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+                                   'LANG': 'C.UTF-8'})
+                os.execv('/bin/bash', ['-bash'])
+            finally:
+                os._exit(127)
+        try:
+            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+        except OSError:
+            pass
+        buf = b''
+        sock = self.connection
+        try:
+            while True:
+                r, _, _ = select.select([sock, fd], [], [], 1.0)
+                if sock in r:
+                    chunk = sock.recv(65536)
+                    if not chunk:
+                        break
+                    buf += chunk
+                    frames, buf = _ws_frames(buf)
+                    for opcode, payload in frames:
+                        if opcode == 0x8:
+                            raise SystemExit
+                        if opcode == 0x9:
+                            sock.sendall(_ws_frame(0xA, payload))
+                            continue
+                        if opcode == 0xA:
+                            continue
+                        if opcode == 0x1 and payload[:1] == b'{':
+                            try:
+                                msg = json.loads(payload.decode('utf-8'))
+                            except ValueError:
+                                msg = None
+                            if isinstance(msg, dict) and msg.get('type') == 'resize':
+                                cols = max(2, min(500, int(msg.get('cols') or 80)))
+                                rows = max(1, min(200, int(msg.get('rows') or 24)))
+                                try:
+                                    fcntl.ioctl(fd, termios.TIOCSWINSZ,
+                                                struct.pack('HHHH', rows, cols, 0, 0))
+                                except OSError:
+                                    pass
+                                continue
+                        if opcode in (0x0, 0x1, 0x2):
+                            os.write(fd, payload)
+                if fd in r:
+                    try:
+                        out = os.read(fd, 65536)
+                    except OSError:
+                        break
+                    if not out:
+                        break
+                    sock.sendall(_ws_frame(0x2, out))
+        except (SystemExit, OSError):
+            pass
+        finally:
+            try:
+                sock.sendall(_ws_frame(0x8))
+            except OSError:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                os.kill(pid, 15)
+            except OSError:
+                pass
+            try:
+                os.waitpid(pid, 0)
+            except OSError:
+                pass
 
     def _do_GET(self):
         u = urlparse(self.path)
@@ -509,41 +1130,33 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'battery': api_battery(), 'network': net,
                                    'bluetooth': bt,
                                    'install_live': live_medium() is not None,
+                                   'installed': is_installed(),
+                                   'version': read_version(),
                                    'online': os.path.exists('/run/nm-online') or net['state'] not in ('', 'disconnected', 'asleep')})
         if u.path == '/api/session':
             return self.send_json({'token': TOKEN})
         if u.path == '/api/drives':
             return self.send_json(api_drives())
-        if u.path == '/api/files':
-            parent = os.path.realpath(str(body.get('dir', '')))
-            name = str(body.get('name', '')).strip()
-            if not name or '/' in name or name in ('.', '..') or name.startswith('.'):
-                return self.send_json({'error': 'bad name'}, 400)
-            if not any(parent.startswith(p) for p in WRITE_PREFIXES):
-                return self.send_json({'error': 'forbidden'}, 403)
-            dest = os.path.join(parent, name)
-            if os.path.exists(dest):
-                return self.send_json({'error': 'already exists'}, 409)
-            r = run(['runuser', '-u', 'nos', '--', 'mkdir', '--', dest])
-            if r.returncode:
-                return self.send_json({'error': (r.stderr or 'mkdir failed').strip()[-200:]}, 400)
-            return self.send_json({'ok': True, 'path': dest})
-        if u.path == '/api/files/rename':
-            src = os.path.realpath(str(body.get('path', '')))
-            name = str(body.get('name', '')).strip()
-            if not name or '/' in name or name in ('.', '..') or name.startswith('.'):
-                return self.send_json({'error': 'bad name'}, 400)
-            if not any(src.startswith(p) for p in WRITE_PREFIXES) or not os.path.exists(src):
-                return self.send_json({'error': 'forbidden'}, 403)
-            dest = os.path.join(os.path.dirname(src), name)
-            if os.path.exists(dest):
-                return self.send_json({'error': 'already exists'}, 409)
-            r = run(['runuser', '-u', 'nos', '--', 'mv', '--', src, dest])
-            if r.returncode:
-                return self.send_json({'error': (r.stderr or 'rename failed').strip()[-200:]}, 400)
-            return self.send_json({'ok': True, 'path': dest})
-        if u.path == '/api/notify':
-            return self.send_json(api_notify(str(body.get('title', ''))[:80], str(body.get('body', ''))[:240]))
+        if u.path == '/api/version':
+            return self.send_json({'version': read_version(), 'installed': is_installed()})
+        if u.path == '/api/users':
+            return self.send_json({'ok': True, 'users': load_users()})
+        if u.path.startswith('/api/state/'):
+            user = unquote(u.path[len('/api/state/'):])
+            if not _safe_id(user):
+                return self.send_json({'error': 'bad user'}, 400)
+            return self.send_json({'ok': True, 'data': load_state(user)})
+        if u.path == '/api/linux/list':
+            return self.send_json(api_linux_list())
+        if u.path == '/api/update/status':
+            with UPDATE_LOCK:
+                st = dict(UPDATE)
+            st.update({'ok': True, 'current': read_version(), 'installed': is_installed()})
+            return self.send_json(st)
+        if u.path == '/api/update/check':
+            return self.send_json(api_update_check())
+        if u.path == '/api/powerwash/status':
+            return self.send_json({'ok': True, 'running': POWERWASH['running'], 'error': POWERWASH['error']})
         if u.path == '/api/brightness':
             return self.send_json(api_brightness())
         if u.path == '/api/volume':
@@ -640,6 +1253,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'error': 'unauthorized'}, 403)
         u = urlparse(self.path)
         qs = parse_qs(u.query)
+        if u.path.startswith('/api/state/'):
+            parts = u.path[len('/api/state/'):].split('/')
+            user = unquote(parts[0])
+            if not _safe_id(user):
+                return self.send_json({'error': 'bad user'}, 400)
+            if len(parts) == 1:
+                try:
+                    os.remove(_state_path(user))
+                except OSError:
+                    pass
+                return self.send_json({'ok': True})
+            app = unquote(parts[1])
+            key = unquote('/'.join(parts[2:]))
+            data = load_state(user)
+            if isinstance(data.get(app), dict):
+                data[app].pop(key, None)
+                save_state(user, data)
+            return self.send_json({'ok': True})
         path = safe_path(qs, DELETE_PREFIXES)
         if not path:
             return self.send_json({'error': 'forbidden'}, 403)
@@ -653,9 +1284,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'error': str(e)}, 400)
 
     def do_POST(self):
+        u = urlparse(self.path)
+        if u.path.startswith('/proxy/'):
+            if not self.origin_ok():
+                return self.send_json({'error': 'bad origin'}, 403)
+            return self.proxy_post(u)
         if not self.origin_ok() or not self.token_ok():
             return self.send_json({'error': 'unauthorized'}, 403)
-        u = urlparse(self.path)
         length = int(self.headers.get('Content-Length') or 0)
         body = {}
         if length:
@@ -663,6 +1298,73 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length) or b'{}')
             except ValueError:
                 return self.send_json({'error': 'bad json'}, 400)
+        if u.path == '/api/files':
+            parent = os.path.realpath(str(body.get('dir', '')))
+            name = str(body.get('name', '')).strip()
+            if not name or '/' in name or name in ('.', '..') or name.startswith('.'):
+                return self.send_json({'error': 'bad name'}, 400)
+            if not any(parent.startswith(p) for p in WRITE_PREFIXES):
+                return self.send_json({'error': 'forbidden'}, 403)
+            dest = os.path.join(parent, name)
+            if os.path.exists(dest):
+                return self.send_json({'error': 'already exists'}, 409)
+            r = run(['runuser', '-u', 'nos', '--', 'mkdir', '--', dest])
+            if r.returncode:
+                return self.send_json({'error': (r.stderr or 'mkdir failed').strip()[-200:]}, 400)
+            return self.send_json({'ok': True, 'path': dest})
+        if u.path == '/api/files/rename':
+            src = os.path.realpath(str(body.get('path', '')))
+            name = str(body.get('name', '')).strip()
+            if not name or '/' in name or name in ('.', '..') or name.startswith('.'):
+                return self.send_json({'error': 'bad name'}, 400)
+            if not any(src.startswith(p) for p in WRITE_PREFIXES) or not os.path.exists(src):
+                return self.send_json({'error': 'forbidden'}, 403)
+            dest = os.path.join(os.path.dirname(src), name)
+            if os.path.exists(dest):
+                return self.send_json({'error': 'already exists'}, 409)
+            r = run(['runuser', '-u', 'nos', '--', 'mv', '--', src, dest])
+            if r.returncode:
+                return self.send_json({'error': (r.stderr or 'rename failed').strip()[-200:]}, 400)
+            return self.send_json({'ok': True, 'path': dest})
+        if u.path == '/api/users':
+            if not isinstance(body, list) or len(body) > 50:
+                return self.send_json({'error': 'bad users'}, 400)
+            clean = []
+            for item in body:
+                if (isinstance(item, dict) and isinstance(item.get('id'), str)
+                        and _safe_id(item['id']) and isinstance(item.get('name'), str)
+                        and isinstance(item.get('salt'), str) and isinstance(item.get('hash'), str)):
+                    clean.append({k: item[k] for k in ('id', 'name', 'salt', 'hash', 'created')
+                                  if k in item})
+            save_users(clean)
+            return self.send_json({'ok': True})
+        if u.path.startswith('/api/state/'):
+            parts = u.path[len('/api/state/'):].split('/')
+            user = unquote(parts[0])
+            if not _safe_id(user) or len(parts) < 3:
+                return self.send_json({'error': 'bad state key'}, 400)
+            app = unquote(parts[1])
+            key = unquote('/'.join(parts[2:]))
+            data = load_state(user)
+            bucket = data.get(app) if isinstance(data.get(app), dict) else {}
+            bucket[key] = body
+            data[app] = bucket
+            save_state(user, data)
+            return self.send_json({'ok': True})
+        if u.path == '/api/linux/launch':
+            res, code = api_linux_launch(body)
+            return self.send_json(res, code)
+        if u.path == '/api/linux/stop':
+            return self.send_json(api_linux_stop(body.get('id', '')))
+        if u.path == '/api/update/install':
+            res, code = api_update_install()
+            return self.send_json(res, code)
+        if u.path == '/api/powerwash':
+            if POWERWASH['running']:
+                return self.send_json({'error': 'powerwash already running'}, 409)
+            POWERWASH.update(running=True, error='')
+            threading.Thread(target=do_powerwash, daemon=True).start()
+            return self.send_json({'ok': True})
         if u.path == '/api/install':
             disk = body.get('disk', '')
             if not re.fullmatch(r'/dev/(sd[a-z]|nvme[0-9]+|vd[a-z]|mmcblk[0-9]+)', disk or ''):

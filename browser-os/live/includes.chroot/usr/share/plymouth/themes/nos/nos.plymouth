@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=nOS
+Description=nOS boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/nos
+ScriptFile=/usr/share/plymouth/themes/nos/nos.script

@@ -1,0 +1,23 @@
+#!/bin/sh
+# chroot hook: install the nOS boot splash theme
+set -u
+
+mkdir -p /etc/plymouth
+if [ -f /usr/share/plymouth/themes/nos/nos.plymouth ]; then
+  cat > /etc/plymouth/plymouthd.conf <<'CONF'
+[Daemon]
+Theme=nos
+ShowDelay=0
+CONF
+  plymouth-set-default-theme nos >/dev/null 2>&1 || true
+  for unit in plymouth-start.service plymouth-quit.service plymouth-quit-wait.service; do
+    systemctl enable "$unit" >/dev/null 2>&1 || true
+  done
+  echo "nos-plymouth: theme set"
+else
+  echo "nos-plymouth: theme missing"
+fi
+
+update-initramfs -u -k all >/tmp/nos-plymouth-initrd.log 2>&1 \
+  && echo "nos-plymouth: initramfs updated" \
+  || echo "nos-plymouth: no kernels to update yet"
