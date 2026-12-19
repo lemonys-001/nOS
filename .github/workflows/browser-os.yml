@@ -241,18 +241,7 @@ jobs:
           done
           sleep 60   # give Chromium time to render under TCG
 
-          # first boot shows the local account setup: create it over VNC and enter the desktop
-          # the OOBE is blank in the bottom-left corner, the desktop taskbar has the Start button
-          vncdo -s 127.0.0.1::5901 rcapture /tmp/vnc-corner-before.png 0 740 200 60 || echo "vnc baseline failed"
-          vncdo -s 127.0.0.1::5901 type ci key tab type ci1234 key tab type ci1234 key return || echo "vnc setup failed"
-          # hashing 120k PBKDF2 rounds is slow under TCG: wait for the taskbar instead of a fixed sleep
-          desktop=0
-          for i in $(seq 1 36); do
-            sleep 5
-            vncdo -s 127.0.0.1::5901 rcapture /tmp/vnc-corner.png 0 740 200 60 || continue
-            if [ -f /tmp/vnc-corner-before.png ] && ! cmp -s /tmp/vnc-corner-before.png /tmp/vnc-corner.png; then desktop=1; break; fi
-          done
-          [ "$desktop" = 1 ] && echo "OK   account setup finished, desktop visible" || echo "MISS account setup did not reach the desktop"
+          # the live ISO boots straight into the Guest desktop; OOBE is installed-disk only
           # drive the real desktop over VNC: capture it, then press Ctrl+Shift+3
           # which is handled by the page and must reach the bridge + scrot
           vncdo -s 127.0.0.1::5901 capture /tmp/vnc-desktop.png || echo "vnc capture 1 failed"
@@ -291,10 +280,6 @@ jobs:
             echo "OK   screenshot written by the in-guest API test"
           else
             echo "MISS no screenshot file appeared in the serial log"
-            exit 1
-          fi
-          if [ "$desktop" != 1 ]; then
-            echo "MISS the OOBE account setup never reached the desktop"
             exit 1
           fi
 
