@@ -4396,3 +4396,162 @@ button {
   min-height: 0;
   background: #000;
 }
+
+.ctx-menu {
+  position: fixed;
+  z-index: 4000;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.ctx-item {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.ctx-item:hover,
+.ctx-item:focus-visible {
+  background: var(--surface-3);
+  outline: none;
+}
+.ctx-item:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+.ctx-item.danger {
+  color: var(--tl-close);
+}
+.ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--rule);
+}
+.lock-user-input {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 0;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: center;
+  outline: none;
+  cursor: default;
+}
+.fl-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+.fl-upload {
+  display: none;
+}
+.fl-nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.fl-nav[hidden] { display: none; }
+.fl-crumb {
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12.5px;
+}
+.fl-crumb:hover,
+.fl-crumb:focus-visible {
+  background: var(--surface-3);
+  color: var(--ink);
+  outline: none;
+}
+.fl-crumb-sep {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.app-row-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+.app-row-actions .app-btn {
+  opacity: 1;
+}
+.fl-nav .app-btn.icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.window.snapped {
+  min-width: 0;
+  min-height: 0;
+}
+.snap-preview {
+  position: fixed;
+  z-index: 900;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 58%, transparent);
+  border-radius: var(--radius);
+}
+.snap-preview.max {
+  border-radius: 0;
+}
+.snap-picker {
+  position: fixed;
+  z-index: 4000;
+  display: grid;
+  grid-template-columns: repeat(3, 96px);
+  gap: 8px;
+  padding: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+}
+.snap-picker[hidden] { display: none; }
+.snap-layout {
+  position: relative;
+  width: 96px;
+  height: 60px;
+}
+.snap-zone {
+  position: absolute;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface-3);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.snap-zone:hover,
+.snap-zone:focus-visible {
+  background: var(--accent);
+}
+.wp-photo-prev {
+  width: 96px;
+  flex: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}

@@ -7,6 +7,53 @@ const WM = (() => {
 
   const DESKTOP_MIN_W = 320;
   const DESKTOP_MIN_H = 200;
+  const SNAP_GAP = 8;
+  const SNAP_EDGE = 32;
+  const SNAP_CORNER = 64;
+
+  const SNAP_LAYOUTS = [
+    { id: 'halves', label: 'Side by side', zones: [
+      { x: 0, y: 0, w: 0.5, h: 1, label: 'Left half' },
+      { x: 0.5, y: 0, w: 0.5, h: 1, label: 'Right half' }] },
+    { id: 'rows', label: 'Stacked', zones: [
+      { x: 0, y: 0, w: 1, h: 0.5, label: 'Top half' },
+      { x: 0, y: 0.5, w: 1, h: 0.5, label: 'Bottom half' }] },
+    { id: 'wide-left', label: 'Wide left', zones: [
+      { x: 0, y: 0, w: 2 / 3, h: 1, label: 'Left two-thirds' },
+      { x: 2 / 3, y: 0, w: 1 / 3, h: 1, label: 'Right third' }] },
+    { id: 'wide-right', label: 'Wide right', zones: [
+      { x: 0, y: 0, w: 1 / 3, h: 1, label: 'Left third' },
+      { x: 1 / 3, y: 0, w: 2 / 3, h: 1, label: 'Right two-thirds' }] },
+    { id: 'thirds', label: 'Three columns', zones: [
+      { x: 0, y: 0, w: 1 / 3, h: 1, label: 'Left third' },
+      { x: 1 / 3, y: 0, w: 1 / 3, h: 1, label: 'Middle third' },
+      { x: 2 / 3, y: 0, w: 1 / 3, h: 1, label: 'Right third' }] },
+    { id: 'quad', label: 'Four quadrants', zones: [
+      { x: 0, y: 0, w: 0.5, h: 0.5, label: 'Top left' },
+      { x: 0.5, y: 0, w: 0.5, h: 0.5, label: 'Top right' },
+      { x: 0, y: 0.5, w: 0.5, h: 0.5, label: 'Bottom left' },
+      { x: 0.5, y: 0.5, w: 0.5, h: 0.5, label: 'Bottom right' }] },
+    { id: 'main-left', label: 'Main left, split right', zones: [
+      { x: 0, y: 0, w: 0.5, h: 1, label: 'Left half' },
+      { x: 0.5, y: 0, w: 0.5, h: 0.5, label: 'Top right' },
+      { x: 0.5, y: 0.5, w: 0.5, h: 0.5, label: 'Bottom right' }] },
+    { id: 'main-right', label: 'Split left, main right', zones: [
+      { x: 0, y: 0, w: 0.5, h: 0.5, label: 'Top left' },
+      { x: 0, y: 0.5, w: 0.5, h: 0.5, label: 'Bottom left' },
+      { x: 0.5, y: 0, w: 0.5, h: 1, label: 'Right half' }] },
+    { id: 'top-two', label: 'Two top, one bottom', zones: [
+      { x: 0, y: 0, w: 0.5, h: 0.5, label: 'Top left' },
+      { x: 0.5, y: 0, w: 0.5, h: 0.5, label: 'Top right' },
+      { x: 0, y: 0.5, w: 1, h: 0.5, label: 'Bottom half' }] },
+    { id: 'bottom-two', label: 'One top, two bottom', zones: [
+      { x: 0, y: 0, w: 1, h: 0.5, label: 'Top half' },
+      { x: 0, y: 0.5, w: 0.5, h: 0.5, label: 'Bottom left' },
+      { x: 0.5, y: 0.5, w: 0.5, h: 0.5, label: 'Bottom right' }] }
+  ];
+
+  const snapState = { record: null, anchor: null };
+  let snapOpenTimer = 0;
+  let snapCloseTimer = 0;
 
   function $(id) {
     return document.getElementById(id);
@@ -100,7 +147,7 @@ const WM = (() => {
   }
 
   function saveGeometry(record) {
-    if (record.maximized) return;
+    if (record.maximized || record.snap) return;
     const prefs = readPrefs();
     const geo = (prefs.geometry && typeof prefs.geometry === 'object') ? prefs.geometry : {};
     const num = (v) => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
@@ -113,6 +160,209 @@ const WM = (() => {
     };
     prefs.geometry = geo;
     writePrefs(prefs);
+  }
+
+  function snapTargetAt(desk, x, y) {
+    if (!desk.width || !desk.height) return null;
+    const layout = (id) => SNAP_LAYOUTS.find((item) => item.id === id);
+    const nearLeft = x <= SNAP_EDGE;
+    const nearRight = x >= desk.width - SNAP_EDGE;
+    const nearTop = y <= SNAP_EDGE;
+    const cornerLeft = x <= SNAP_CORNER;
+    const cornerRight = x >= desk.width - SNAP_CORNER;
+    const cornerTop = y <= SNAP_CORNER;
+    const cornerBottom = y >= desk.height - SNAP_CORNER;
+    if (cornerLeft && cornerTop) return { type: 'snap', layout: layout('quad'), zoneIndex: 0 };
+    if (cornerRight && cornerTop) return { type: 'snap', layout: layout('quad'), zoneIndex: 1 };
+    if (cornerLeft && cornerBottom) return { type: 'snap', layout: layout('quad'), zoneIndex: 2 };
+    if (cornerRight && cornerBottom) return { type: 'snap', layout: layout('quad'), zoneIndex: 3 };
+    if (nearLeft) return { type: 'snap', layout: layout('halves'), zoneIndex: 0 };
+    if (nearRight) return { type: 'snap', layout: layout('halves'), zoneIndex: 1 };
+    if (nearTop) return { type: 'max' };
+    return null;
+  }
+
+  function snapRect(desk, zone, gap) {
+    const inner = gap / 2;
+    const x1 = zone.x + zone.w;
+    const y1 = zone.y + zone.h;
+    const atXStart = zone.x === 0;
+    const atXEnd = Math.abs(x1 - 1) < 1e-9;
+    const atYStart = zone.y === 0;
+    const atYEnd = Math.abs(y1 - 1) < 1e-9;
+    const left = atXStart ? gap : zone.x * desk.width + inner;
+    const right = atXEnd ? desk.width - gap : x1 * desk.width - inner;
+    const top = atYStart ? gap : zone.y * desk.height + inner;
+    const bottom = atYEnd ? desk.height - gap : y1 * desk.height - inner;
+    return {
+      left: Math.round(left),
+      top: Math.round(top),
+      width: Math.round(right) - Math.round(left),
+      height: Math.round(bottom) - Math.round(top)
+    };
+  }
+
+  function updateSnapPreview(target) {
+    if (!els.snapPreview) return;
+    if (!target) { els.snapPreview.hidden = true; return; }
+    const desk = desktopRect();
+    const rect = target.type === 'max'
+      ? { left: 0, top: 0, width: desk.width, height: desk.height }
+      : snapRect(desk, target.layout.zones[target.zoneIndex], SNAP_GAP);
+    els.snapPreview.style.left = (desk.left + rect.left) + 'px';
+    els.snapPreview.style.top = (desk.top + rect.top) + 'px';
+    els.snapPreview.style.width = rect.width + 'px';
+    els.snapPreview.style.height = rect.height + 'px';
+    els.snapPreview.classList.toggle('max', target.type === 'max');
+    els.snapPreview.hidden = false;
+  }
+
+  function hideSnapPreview() {
+    if (els.snapPreview) els.snapPreview.hidden = true;
+  }
+
+  function clearSnap(record) {
+    record.snap = null;
+    record.el.classList.remove('snapped');
+  }
+
+  function snapWindowTo(record, rect, snap) {
+    record.maximized = false;
+    record.el.classList.remove('maximized');
+    record.el.classList.add('snapped');
+    record.snap = snap;
+    record.el.style.left = rect.left + 'px';
+    record.el.style.top = rect.top + 'px';
+    record.el.style.width = rect.width + 'px';
+    record.el.style.height = rect.height + 'px';
+  }
+
+  function applySnapLayout(record, layout, zoneIndex) {
+    if (record.state === 'closed') return;
+    const desk = desktopRect();
+    const rects = layout.zones.map((zone) => snapRect(desk, zone, SNAP_GAP));
+    snapWindowTo(record, rects[zoneIndex], { layout: layout.id, zone: zoneIndex });
+    const others = [...windows.values()]
+      .filter((rec) => rec !== record && rec.state === 'open')
+      .sort((a, b) => Number(b.el.style.zIndex || 0) - Number(a.el.style.zIndex || 0));
+    let next = 0;
+    layout.zones.forEach((zone, index) => {
+      if (index === zoneIndex || next >= others.length) return;
+      snapWindowTo(others[next], rects[index], { layout: layout.id, zone: index });
+      next += 1;
+    });
+    focusWindow(record);
+  }
+
+  function cancelSnapOpen() {
+    if (snapOpenTimer) { clearTimeout(snapOpenTimer); snapOpenTimer = 0; }
+  }
+
+  function cancelSnapClose() {
+    if (snapCloseTimer) { clearTimeout(snapCloseTimer); snapCloseTimer = 0; }
+  }
+
+  function scheduleSnapClose() {
+    cancelSnapClose();
+    snapCloseTimer = setTimeout(() => { snapCloseTimer = 0; closeSnapPicker(); }, 180);
+  }
+
+  function positionSnapPicker(anchor) {
+    const picker = els.snapPicker;
+    const rect = anchor.getBoundingClientRect();
+    const width = picker.offsetWidth;
+    const height = picker.offsetHeight;
+    const margin = 8;
+    let left = rect.left + rect.width / 2 - width / 2;
+    left = Math.min(Math.max(left, margin), window.innerWidth - width - margin);
+    let top = rect.bottom + 8;
+    if (top + height > window.innerHeight - margin) top = rect.top - height - 8;
+    top = Math.max(margin, top);
+    picker.style.left = Math.round(left) + 'px';
+    picker.style.top = Math.round(top) + 'px';
+  }
+
+  function renderSnapPicker(record) {
+    const picker = els.snapPicker;
+    picker.innerHTML = '';
+    SNAP_LAYOUTS.forEach((layout) => {
+      const group = el('div', 'snap-layout');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', layout.label);
+      layout.zones.forEach((zone, index) => {
+        const btn = el('button', 'snap-zone');
+        btn.type = 'button';
+        btn.style.left = 'calc(' + (zone.x * 100).toFixed(3) + '% + 2px)';
+        btn.style.top = 'calc(' + (zone.y * 100).toFixed(3) + '% + 2px)';
+        btn.style.width = 'calc(' + (zone.w * 100).toFixed(3) + '% - 4px)';
+        btn.style.height = 'calc(' + (zone.h * 100).toFixed(3) + '% - 4px)';
+        btn.setAttribute('aria-label', layout.label + ': ' + zone.label);
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeSnapPicker();
+          applySnapLayout(record, layout, index);
+        });
+        group.appendChild(btn);
+      });
+      picker.appendChild(group);
+    });
+  }
+
+  function openSnapPicker(record, anchor) {
+    if (!record || record.state === 'closed' || !els.snapPicker) return;
+    const desk = desktopRect();
+    if (desk.width < 680 || desk.height < 380) return;
+    cancelSnapOpen();
+    cancelSnapClose();
+    if (snapState.record && snapState.record !== record && snapState.record.btnMax) {
+      snapState.record.btnMax.setAttribute('aria-expanded', 'false');
+    }
+    snapState.record = record;
+    snapState.anchor = anchor;
+    renderSnapPicker(record);
+    els.snapPicker.hidden = false;
+    if (record.btnMax) record.btnMax.setAttribute('aria-expanded', 'true');
+    positionSnapPicker(anchor);
+  }
+
+  function queueOpenSnap(record, anchor) {
+    cancelSnapClose();
+    if (snapState.record === record && els.snapPicker && !els.snapPicker.hidden) return;
+    cancelSnapOpen();
+    snapOpenTimer = setTimeout(() => { snapOpenTimer = 0; openSnapPicker(record, anchor); }, 110);
+  }
+
+  function closeSnapPicker(restoreFocus) {
+    cancelSnapOpen();
+    cancelSnapClose();
+    if (!els.snapPicker) return;
+    const wasOpen = !els.snapPicker.hidden;
+    const record = snapState.record;
+    if (wasOpen) els.snapPicker.hidden = true;
+    els.snapPicker.innerHTML = '';
+    snapState.record = null;
+    snapState.anchor = null;
+    if (record && record.btnMax) record.btnMax.setAttribute('aria-expanded', 'false');
+    if (wasOpen && restoreFocus && record && record.state !== 'closed' && record.btnMax) {
+      record.btnMax.focus({ preventScroll: true });
+    }
+  }
+
+  function onSnapPickerKeydown(e) {
+    const zones = [...els.snapPicker.querySelectorAll('.snap-zone')];
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSnapPicker(true);
+      return;
+    }
+    if (!zones.length) return;
+    const current = zones.indexOf(document.activeElement);
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (current >= 0 && step) {
+      e.preventDefault();
+      zones[(current + step + zones.length) % zones.length].focus();
+    }
   }
 
   function open(appId, payload) {
@@ -191,7 +441,9 @@ const WM = (() => {
       payload: payload,
       state: 'open',
       maximized: false,
+      snap: null,
       prevRect: null,
+      btnMax: btnMax,
       titleEl: titleText,
       onCloseHandlers: [],
       context: null
@@ -225,8 +477,22 @@ const WM = (() => {
       e.stopPropagation();
       minimizeWindow(record);
     });
+    btnMax.setAttribute('aria-haspopup', 'dialog');
+    btnMax.setAttribute('aria-controls', 'snap-picker');
+    btnMax.setAttribute('aria-expanded', 'false');
+    btnMax.addEventListener('pointerenter', () => queueOpenSnap(record, btnMax));
+    btnMax.addEventListener('pointerleave', () => { cancelSnapOpen(); scheduleSnapClose(); });
+    btnMax.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        openSnapPicker(record, btnMax);
+        const first = els.snapPicker.querySelector('.snap-zone');
+        if (first) first.focus();
+      }
+    });
     btnMax.addEventListener('click', (e) => {
       e.stopPropagation();
+      closeSnapPicker();
       toggleMaximize(record);
     });
     winEl.addEventListener('pointerdown', () => focusWindow(record), true);
@@ -257,6 +523,7 @@ const WM = (() => {
 
   function closeWindow(record) {
     if (record.state === 'closed') return;
+    if (snapState.record === record) closeSnapPicker();
     record.state = 'closed';
     record.onCloseHandlers.forEach((fn) => {
       try {
@@ -276,6 +543,7 @@ const WM = (() => {
 
   function minimizeWindow(record) {
     if (record.state === 'closed' || record.state === 'minimized') return;
+    if (snapState.record === record) closeSnapPicker();
     record.state = 'minimized';
     record.el.classList.add('minimizing');
     record.taskEl.classList.remove('active');
@@ -296,6 +564,7 @@ const WM = (() => {
 
   function toggleMaximize(record) {
     if (record.state === 'closed') return;
+    closeSnapPicker();
     const desk = desktopRect();
     if (!record.maximized) {
       record.prevRect = {
@@ -305,6 +574,7 @@ const WM = (() => {
         height: record.el.style.height
       };
       record.maximized = true;
+      clearSnap(record);
       record.el.classList.add('maximized');
       record.el.style.left = '0px';
       record.el.style.top = '0px';
@@ -328,7 +598,7 @@ const WM = (() => {
     let lastTap = 0;
 
     handle.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('.tl')) return;
+      if (e.button !== 0 || e.target.closest('.tl, button, input, .br-tab')) return;
       const now = Date.now();
       if (now - lastTap < 320) {
         lastTap = 0;
@@ -337,6 +607,7 @@ const WM = (() => {
       }
       lastTap = now;
       if (record.maximized) return;
+      clearSnap(record);
 
       const desk = desktopRect();
       const rect = record.el.getBoundingClientRect();
@@ -347,7 +618,8 @@ const WM = (() => {
         originLeft: rect.left - desk.left,
         originTop: rect.top - desk.top,
         w: rect.width,
-        h: rect.height
+        h: rect.height,
+        target: null
       };
       handle.setPointerCapture(e.pointerId);
       record.el.classList.add('dragging');
@@ -362,17 +634,30 @@ const WM = (() => {
       top = Math.min(Math.max(top, 0), desk.height - 40);
       record.el.style.left = left + 'px';
       record.el.style.top = top + 'px';
+      const target = snapTargetAt(desk, e.clientX - desk.left, e.clientY - desk.top);
+      drag.target = target;
+      updateSnapPreview(target);
     });
 
-    const end = (e) => {
+    const end = (e, cancelled) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const target = drag.target;
+      drag = null;
+      record.el.classList.remove('dragging');
+      hideSnapPreview();
+      if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+      if (cancelled || !target) { saveGeometry(record); return; }
+      if (target.type === 'max') toggleMaximize(record);
+      else applySnapLayout(record, target.layout, target.zoneIndex);
+    };
+    handle.addEventListener('pointerup', (e) => end(e, false));
+    handle.addEventListener('pointercancel', (e) => end(e, true));
+    handle.addEventListener('lostpointercapture', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       drag = null;
       record.el.classList.remove('dragging');
-      saveGeometry(record);
-      if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
-    };
-    handle.addEventListener('pointerup', end);
-    handle.addEventListener('pointercancel', end);
+      hideSnapPreview();
+    });
   }
 
   function attachResize(record) {
@@ -382,6 +667,7 @@ const WM = (() => {
 
       handle.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || record.maximized) return;
+        clearSnap(record);
         const desk = desktopRect();
         const rect = record.el.getBoundingClientRect();
         drag = {
@@ -455,6 +741,18 @@ const WM = (() => {
         btn.innerHTML = iconMarkup(app);
         btn.appendChild(el('span', '', app.shortName || app.name || id));
         btn.addEventListener('click', () => open(id));
+        btn.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          const pinned = (readPrefs().pins || []).indexOf(id) !== -1;
+          const items = [
+            { label: 'Open', action: () => open(id) },
+            { label: pinned ? 'Unpin from taskbar' : 'Pin to taskbar', action: () => togglePin(id) }
+          ];
+          if (app.linuxShortcut && window.LinuxApps) {
+            items.push('-', { label: 'Remove desktop shortcut', danger: true, action: () => LinuxApps.removeShortcut(id) });
+          }
+          contextMenu(e.clientX, e.clientY, items);
+        });
         els.desktopIcons.appendChild(btn);
       });
     }
@@ -520,7 +818,7 @@ const WM = (() => {
       b.addEventListener('click', () => {
         closeStartMenu();
         if (h.dir) WM.open('files', { path: h.path });
-        else window.open('/api/file?path=' + encodeURIComponent(h.path));
+        else WM.open('viewer', { source: 'machine', path: h.path, name: h.name });
       });
       box.appendChild(b);
     });
@@ -613,6 +911,53 @@ const WM = (() => {
     }, ms || 3200);
   }
 
+  let ctxEl = null;
+
+  function closeContextMenu() {
+    if (!ctxEl) return;
+    ctxEl.remove();
+    ctxEl = null;
+  }
+
+  function contextMenu(x, y, items) {
+    closeContextMenu();
+    const list = (items || []).filter(Boolean);
+    if (!list.length) return;
+    const menu = el('div', 'ctx-menu');
+    menu.setAttribute('role', 'menu');
+    list.forEach((item) => {
+      if (item === '-' || item.sep) {
+        menu.appendChild(el('div', 'ctx-sep'));
+        return;
+      }
+      const btn = el('button', 'ctx-item' + (item.danger ? ' danger' : ''), item.label);
+      btn.type = 'button';
+      btn.setAttribute('role', 'menuitem');
+      btn.disabled = !!item.disabled;
+      if (item.detail) btn.title = item.detail;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeContextMenu();
+        if (typeof item.action === 'function') item.action();
+      });
+      menu.appendChild(btn);
+    });
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(window.innerWidth - r.width - 8, x));
+    const top = Math.max(8, Math.min(window.innerHeight - r.height - 8, y));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    ctxEl = menu;
+    const off = (ev) => {
+      if (ctxEl && !ctxEl.contains(ev.target)) {
+        closeContextMenu();
+        document.removeEventListener('pointerdown', off, true);
+      }
+    };
+    setTimeout(() => document.addEventListener('pointerdown', off, true), 0);
+  }
+
   const PREFS_KEY = 'lemon.prefs';
 
   function config() {
@@ -651,11 +996,19 @@ const WM = (() => {
     applyPrefs();
   }
 
+  function wallpaperCss(prefs, cfg) {
+    if (prefs.wallpaperId === 'photo' && prefs.wallpaperPhoto) {
+      const safe = String(prefs.wallpaperPhoto).replace(/["\\\n\r]/g, '\\$&');
+      return 'url("' + safe + '") center / cover no-repeat';
+    }
+    return prefs.wallpaperCss || cfg.wallpaper || '';
+  }
+
   function applyPrefs() {
     const prefs = readPrefs();
     const root = document.documentElement;
     const cfg = config();
-    const wall = prefs.wallpaperCss || cfg.wallpaper;
+    const wall = wallpaperCss(prefs, cfg);
     if (wall) root.style.setProperty('--wallpaper', wall);
     const accents = cfg.accents || [];
     const accent = accents.find((a) => a.id === prefs.accentId);
@@ -672,12 +1025,17 @@ const WM = (() => {
     }
   }
 
-  function setWallpaper(css, id) {
+  function setWallpaper(css, id, photo) {
     const prefs = readPrefs();
     prefs.wallpaperCss = css || '';
     prefs.wallpaperId = id || '';
-    writePrefs(prefs);
+    if (photo !== undefined) {
+      if (photo) prefs.wallpaperPhoto = photo;
+      else delete prefs.wallpaperPhoto;
+    }
+    const ok = writePrefs(prefs);
     applyPrefs();
+    return ok;
   }
 
   function setAccent(id) {
@@ -720,7 +1078,13 @@ const WM = (() => {
       if (wrap.firstElementChild) btn.appendChild(wrap.firstElementChild);
       btn.appendChild(el('span', 'ti-label', app.shortName || app.name || id));
       btn.addEventListener('click', () => open(id));
-      btn.addEventListener('contextmenu', (e) => { e.preventDefault(); togglePin(id); });
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        contextMenu(e.clientX, e.clientY, [
+          { label: 'Open', action: () => open(id) },
+          { label: 'Unpin from taskbar', action: () => togglePin(id) }
+        ]);
+      });
       els.taskPins.appendChild(btn);
     });
   }
@@ -747,6 +1111,9 @@ const WM = (() => {
     renderUser();
     applyPrefs();
     renderPins();
+    if (window.LinuxApps) {
+      try { LinuxApps.restore(); } catch (e) { /* ignore */ }
+    }
     if (window.CommunityApps) {
       window.CommunityApps.restore().then(() => { if (Auth.isSignedIn()) renderLauncher(); });
     }
@@ -767,6 +1134,9 @@ const WM = (() => {
   function closeWindows() {
     windows.forEach((rec) => {
       rec.state = 'closed';
+      rec.onCloseHandlers.forEach((fn) => {
+        try { fn(); } catch (e) { console.error(e); }
+      });
       rec.el.remove();
       rec.taskEl.remove();
     });
@@ -809,7 +1179,7 @@ const WM = (() => {
     els.os.hidden = true;
     els.lockScreen.hidden = false;
     els.lockTime.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    els.lockUser.textContent = user.name;
+    els.lockUser.value = user.name;
     els.lockForm.hidden = false;
     els.lockPass.value = '';
     els.lockError.textContent = '';
@@ -837,7 +1207,8 @@ const WM = (() => {
     const user = Auth.users().find((u) => u.id === lockUserId);
     if (!user) return;
     els.lockError.textContent = '';
-    const ok = await Auth.verifyUser(user.id, els.lockPass.value);
+    const password = els.lockPass.value;
+    const ok = await Auth.verifyUser(user.id, password);
     if (!ok) {
       els.lockError.textContent = 'Incorrect password. Try again.';
       els.lockPass.value = '';
@@ -846,6 +1217,8 @@ const WM = (() => {
     }
     els.lockPass.value = '';
     Auth.signInLocal(user.id);
+    Auth.rememberCredential(user.name, password);
+    Auth.syncLinuxUser(user.id, user.name, password);
   }
 
   async function finishOOBE() {
@@ -857,6 +1230,8 @@ const WM = (() => {
     if (!res.ok) { els.oobeError.textContent = res.error; return; }
     els.oobeForm.reset();
     Auth.signInLocal(res.user.id);
+    Auth.rememberCredential(res.user.name, p1);
+    Auth.syncLinuxUser(res.user.id, res.user.name, p1);
   }
 
   function screenKey(e) {
@@ -934,6 +1309,19 @@ const WM = (() => {
     els.clockDate = $('clock-date');
     els.lockClock = $('lock-clock');
     els.toastHost = $('toast-host');
+    els.snapPicker = el('div', 'snap-picker');
+    els.snapPicker.id = 'snap-picker';
+    els.snapPicker.hidden = true;
+    els.snapPicker.setAttribute('role', 'dialog');
+    els.snapPicker.setAttribute('aria-label', 'Snap layouts');
+    els.snapPicker.addEventListener('pointerenter', () => { cancelSnapOpen(); cancelSnapClose(); });
+    els.snapPicker.addEventListener('pointerleave', scheduleSnapClose);
+    els.snapPicker.addEventListener('focusin', cancelSnapClose);
+    els.snapPicker.addEventListener('keydown', onSnapPickerKeydown);
+    document.body.appendChild(els.snapPicker);
+    els.snapPreview = el('div', 'snap-preview');
+    els.snapPreview.hidden = true;
+    document.body.appendChild(els.snapPreview);
 
     applyPrefs();
 
@@ -973,12 +1361,35 @@ const WM = (() => {
         if (!r || !r.ok) toast('Power action failed');
       });
     });
+    els.desktop.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('.window, .desk-icon, .taskbar, .start-menu, .tray-menu, .ctx-menu')) return;
+      e.preventDefault();
+      closeStartMenu();
+      closeTrayMenu();
+      const items = [
+        { label: 'Open Files', action: () => open('files') },
+        { label: 'Open Terminal', action: () => open('terminal'), disabled: !resolveApp('terminal') },
+        { label: 'Linux apps', action: () => open('linux'), disabled: !resolveApp('linux') }
+      ];
+      if (window.LinuxApps && LinuxApps.shortcutList().length) {
+        items.push('-');
+        LinuxApps.shortcutList().forEach((sc) => {
+          items.push({ label: 'Open ' + sc.name, action: () => LinuxApps.launchShortcut(sc.id) });
+        });
+      }
+      items.push('-',
+        { label: 'Change wallpaper', action: () => open('settings', { section: 'appearance' }) },
+        { label: 'Display settings', action: () => open('settings', { section: 'display' }) },
+        { label: 'Reload desktop', action: () => location.reload() });
+      contextMenu(e.clientX, e.clientY, items);
+    });
     document.addEventListener('click', (e) => {
       if (!els.startMenu.hidden && !els.startMenu.contains(e.target)) closeStartMenu();
       if (!els.trayMenu.hidden && !els.trayMenu.contains(e.target)) closeTrayMenu();
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        closeContextMenu();
         closeStartMenu();
         closeTrayMenu();
       }
@@ -1019,9 +1430,12 @@ const WM = (() => {
     setAccent,
     getPrefs: readPrefs,
     setPref,
+    snapLayouts: SNAP_LAYOUTS,
     togglePin,
     renderPins,
     applyPrefs,
+    contextMenu,
+    closeContextMenu,
     windows
   };
 })();

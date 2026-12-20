@@ -180,9 +180,9 @@
       <div class="lock-brand">nOS</div>
       <div class="lock-time tabular" id="lock-time">--:--</div>
       <div class="lock-version" id="lock-version"></div>
-      <div class="lock-user" id="lock-user"></div>
-      <form class="lock-form" id="lock-form" autocomplete="off">
-        <input class="lock-input" id="lock-pass" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password">
+      <form class="lock-form" id="lock-form" autocomplete="on">
+        <input class="lock-user lock-user-input" id="lock-user" type="text" name="username" autocomplete="username" aria-label="User" readonly tabindex="-1">
+        <input class="lock-input" id="lock-pass" type="password" name="password" placeholder="Password" autocomplete="current-password" aria-label="Password">
         <button class="lock-unlock" type="submit">Unlock</button>
       </form>
       <div class="lock-error" id="lock-error" role="alert"></div>
@@ -196,7 +196,7 @@
       <div class="lock-brand">nOS</div>
       <h1 class="oobe-title" id="oobe-title">Set up your account</h1>
       <p class="oobe-sub">One local account for this device. Apps and files you create stay under it and are locked when you sign out.</p>
-      <form class="lock-form" id="oobe-form" autocomplete="off">
+      <form class="lock-form" id="oobe-form" autocomplete="on">
         <input class="lock-input" id="oobe-name" placeholder="Your name" maxlength="32" autocomplete="username" aria-label="Your name" required>
         <input class="lock-input" id="oobe-pass" type="password" placeholder="Password (4+ characters)" autocomplete="new-password" aria-label="Password" required>
         <input class="lock-input" id="oobe-pass2" type="password" placeholder="Confirm password" autocomplete="new-password" aria-label="Confirm password" required>
@@ -219,6 +219,8 @@
 <script src="apps/slides.js"></script>
 <script src="apps/files.js"></script>
 <script src="apps/notes.js"></script>
+<script src="apps/passwords.js"></script>
+<script src="apps/mail.js"></script>
 <script src="apps/calculator.js"></script>
 <script src="apps/code.js"></script>
 <script src="apps/photo.js"></script>

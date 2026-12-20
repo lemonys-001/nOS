@@ -23,6 +23,37 @@
     return url;
   }
 
+  let webSeq = 0;
+
+  function openWindow(url, name) {
+    const id = 'web_' + (webSeq += 1);
+    const label = name || hostOf(url) || 'Web page';
+    CUSTOM_APPS[id] = {
+      id,
+      name: label,
+      shortName: label.slice(0, 20),
+      icon: EXT_ICON,
+      width: 1080,
+      height: 720,
+      singleton: false,
+      desktop: false,
+      mount(root, win) {
+        const shell = UI.el('div', 'app');
+        const frame = UI.el('iframe', 'emb-frame');
+        frame.setAttribute('sandbox', SANDBOX);
+        frame.setAttribute('allow', PERMISSIONS);
+        frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.setAttribute('title', label);
+        frame.src = proxied(url);
+        shell.appendChild(frame);
+        root.appendChild(shell);
+        win.setTitle(label);
+        win.onClose(() => { delete CUSTOM_APPS[id]; });
+      }
+    };
+    WM.open(id);
+  }
+
   function register(opts) {
     const primary = (opts.sources && opts.sources.length ? opts.sources[0].url : opts.url) || opts.url;
     APPS[opts.id] = {
@@ -80,7 +111,7 @@
     }
 
     const reload = UI.iconBtn('Reload', RELOAD_ICON);
-    const openTab = UI.iconBtn('Open in a new tab', EXT_ICON);
+    const openTab = UI.iconBtn('Open in a new window', EXT_ICON);
     bar.append(reload, openTab);
 
     const stage = UI.el('div', 'emb');
@@ -112,13 +143,13 @@
       frame.src = proxied(active.url);
       stage.append(frame, veil);
       timer = setTimeout(() => {
-        msg.textContent = 'Still loading. Use “Open in a new tab” if this pane stays blank.';
+        msg.textContent = 'Still loading. Use “Open in a new window” if this pane stays blank.';
       }, 9000);
     }
 
     reload.addEventListener('click', load);
     openTab.addEventListener('click', () => {
-      window.open(active.url, '_blank', 'noopener');
+      openWindow(active.url, opts.name);
     });
 
     shell.append(bar, stage);
@@ -126,5 +157,5 @@
     load();
   }
 
-  window.Embed = { register, mount, hostOf, proxied, tools, EXT_ICON };
+  window.Embed = { register, mount, hostOf, proxied, openWindow, tools, EXT_ICON };
 })();

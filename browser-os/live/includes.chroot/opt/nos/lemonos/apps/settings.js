@@ -3,6 +3,39 @@
   const DATA_APPS = ['word', 'sheets', 'slides', 'files', 'notes', 'code', 'photo', 'appstore', 'browser', 'chat'];
   const PREFS_KEY = 'lemon.prefs';
 
+  function photoToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || (file.type && !/^image\//i.test(file.type))) {
+        reject(new Error('Choose an image file.'));
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          if (!img.naturalWidth || !img.naturalHeight) throw new Error('Could not read that image.');
+          const scale = Math.min(1, 1920 / img.naturalWidth, 1080 / img.naturalHeight);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Could not process that image.');
+          ctx.fillStyle = '#0c0d10';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          URL.revokeObjectURL(url);
+          resolve(dataUrl);
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that image.')); };
+      img.src = url;
+    });
+  }
+
   function cfg() {
     return typeof CONFIG !== 'undefined' ? CONFIG : {};
   }
@@ -99,7 +132,7 @@
         const p = prefs();
         const wallpapers = c.wallpapers || [];
 
-        const wallSec = block('Wallpaper', 'Applies to the desktop behind every window.');
+        const wallSec = block('Wallpaper', 'Applies to the desktop behind every window. Photos are stored in this browser.');
         const grid = UI.el('div', 'wp-grid');
         wallpapers.forEach((w) => {
           const btn = UI.el('button', 'wp-swatch' + (p.wallpaperId === w.id ? ' sel' : ''));
@@ -131,6 +164,66 @@
         custom.append(UI.el('span', 'set-row-label', 'Custom'), color, useBtn);
         wallSec.appendChild(custom);
 
+        const photoRow = UI.el('div', 'set-row');
+        photoRow.appendChild(UI.el('span', 'set-row-label', 'Photo'));
+        const file = UI.el('input', 'visually-hidden');
+        file.type = 'file';
+        file.accept = 'image/*';
+        file.tabIndex = -1;
+        file.setAttribute('aria-hidden', 'true');
+        if (p.wallpaperPhoto) {
+          const preview = UI.el('span', 'wp-prev wp-photo-prev');
+          preview.style.backgroundImage = 'url("' + String(p.wallpaperPhoto).replace(/["\\\n\r]/g, '\\$&') + '")';
+          preview.setAttribute('role', 'img');
+          preview.setAttribute('aria-label', 'Current wallpaper photo');
+          photoRow.appendChild(preview);
+          if (p.wallpaperId !== 'photo') {
+            const useBtn = UI.btn('Use photo');
+            useBtn.addEventListener('click', () => {
+              if (wm().setWallpaper(p.wallpaperCss || '', 'photo')) renderMain();
+            });
+            photoRow.appendChild(useBtn);
+          } else {
+            photoRow.appendChild(UI.el('span', 'set-hint', 'Applied'));
+          }
+        }
+        const choose = UI.btn(p.wallpaperPhoto ? 'Change photo' : 'Choose photo');
+        choose.addEventListener('click', () => file.click());
+        photoRow.append(choose);
+        if (p.wallpaperPhoto) {
+          const remove = UI.btn('Remove photo');
+          remove.addEventListener('click', () => {
+            wm().setWallpaper(p.wallpaperCss || '', '', '');
+            renderMain();
+          });
+          photoRow.appendChild(remove);
+        }
+        photoRow.append(file);
+        wallSec.appendChild(photoRow);
+
+        file.addEventListener('change', async () => {
+          const selected = file.files && file.files[0];
+          file.value = '';
+          if (!selected) return;
+          choose.disabled = true;
+          choose.textContent = 'Reading…';
+          try {
+            const dataUrl = await photoToDataUrl(selected);
+            if (!wm().setWallpaper(p.wallpaperCss || '', 'photo', dataUrl)) {
+              choose.disabled = false;
+              choose.textContent = p.wallpaperPhoto ? 'Change photo' : 'Choose photo';
+              UI.toast('That photo is too large to save in browser storage.');
+              return;
+            }
+            renderMain();
+            UI.toast('Wallpaper set from photo.');
+          } catch (err) {
+            choose.disabled = false;
+            choose.textContent = p.wallpaperPhoto ? 'Change photo' : 'Choose photo';
+            UI.toast(err && err.message ? err.message : 'Could not read that image.');
+          }
+        });
+
         const accSec = block('Accent', 'Used for highlights, focus rings, and the clock.');
         const accRow = UI.el('div', 'accent-row');
         (c.accents || []).forEach((a) => {
@@ -146,7 +239,7 @@
         const resetRow = UI.el('div', 'set-row');
         const reset = UI.btn('Reset appearance');
         reset.addEventListener('click', () => {
-          wm().setWallpaper('', '');
+          wm().setWallpaper('', '', '');
           wm().setAccent('');
           wm().setPref('wallpaperColor', null);
           renderMain();

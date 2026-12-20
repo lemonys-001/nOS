@@ -50,7 +50,7 @@
       const status = UI.status();
       const grow = UI.el('span', 'app-status-grow', 'Self-hosted · Apache-2.0');
       const orgBtn = UI.btn('Source on GitHub');
-      orgBtn.addEventListener('click', () => window.open(ORG, '_blank', 'noopener'));
+      orgBtn.addEventListener('click', () => { if (window.Embed) Embed.openWindow(ORG, 'ArtCraft source'); else WM.open('browser', { url: ORG }); });
       status.append(grow, orgBtn);
 
       const head = UI.el('header', 'craft-head');

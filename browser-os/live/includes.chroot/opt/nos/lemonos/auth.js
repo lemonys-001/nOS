@@ -368,6 +368,20 @@ const Auth = {
     return (await this._hash(password, user.salt)) === user.hash;
   },
 
+  rememberCredential(name, password) {
+    try {
+      if (!window.PasswordCredential || !navigator.credentials || !navigator.credentials.store) return;
+      const cred = new PasswordCredential({ id: String(name), name: String(name), password: String(password) });
+      navigator.credentials.store(cred).catch(() => {});
+    } catch (e) { /* password manager unavailable */ }
+  },
+
+  async syncLinuxUser(userId, name, password) {
+    try {
+      if (typeof nosPost === 'function') await nosPost('/api/linux/user', { id: userId, name, password });
+    } catch (e) { /* Linux account sync is best effort until the next unlock */ }
+  },
+
   signInLocal(userId) {
     const user = this.users().find((u) => u.id === userId);
     if (!user) return null;

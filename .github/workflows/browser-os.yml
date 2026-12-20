@@ -108,6 +108,8 @@ jobs:
             gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Shell-check the units CI runs inside the guest
         run: sh browser-os/check-units.sh
+      - name: Check host bridge helpers
+        run: python3 browser-os/check-host-bridge.py
 
       - name: Compile nos-browser-gtk
         run: |

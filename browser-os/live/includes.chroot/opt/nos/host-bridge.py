@@ -15,6 +15,7 @@ read-only machine facts plus the disk installer:
 import base64
 import fcntl
 import glob
+import grp
 import hashlib
 import html
 import pwd
@@ -26,8 +27,10 @@ import select
 import shlex
 import shutil
 import socket
+import sqlite3
 import struct
 import subprocess
+import tempfile
 import sys
 import termios
 import threading
@@ -55,6 +58,7 @@ VERSION_FILE = '/etc/nos/version'
 INSTALLED_MARKER = '/etc/nos/installed'
 STATE_DIR = '/var/lib/nos/state'
 USERS_FILE = '/var/lib/nos/users.json'
+LINUX_USERS_FILE = '/var/lib/nos/linux-users.json'
 RELEASES_URL = 'https://api.github.com/repos/lemonys-001/nOS/releases/latest'
 UPDATE_URL = 'https://github.com/lemonys-001/nOS/releases/latest/download/'
 UPDATE = {'running': False, 'done': False, 'stage': '', 'progress': 0, 'error': ''}
@@ -691,6 +695,116 @@ def _free_port():
     return port
 
 
+def _load_linux_users():
+    try:
+        with open(LINUX_USERS_FILE) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_linux_users(data):
+    os.makedirs(os.path.dirname(LINUX_USERS_FILE), exist_ok=True)
+    tmp = LINUX_USERS_FILE + '.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        json.dump(data, f, indent=2)
+    os.replace(tmp, LINUX_USERS_FILE)
+
+
+def _linux_identity(user_id):
+    mapping = _load_linux_users()
+    username = mapping.get(str(user_id or ''))
+    if not username:
+        return None
+    try:
+        return pwd.getpwnam(username)
+    except KeyError:
+        return None
+
+
+def _linux_slug(name, user_id):
+    base = re.sub(r'[^a-z0-9_-]+', '', str(name or '').lower().replace(' ', '_'))
+    if not base or not base[0].isalpha() and base[0] != '_':
+        base = 'u_' + (base or re.sub(r'[^a-z0-9]+', '', str(user_id).lower()) or 'user')
+    return base[:24].rstrip('_-') or 'user'
+
+
+def api_linux_user(body):
+    user_id = str(body.get('id') or '').strip()
+    name = str(body.get('name') or '').strip()[:64]
+    password = body.get('password')
+    if not _safe_id(user_id) or not name or not isinstance(password, str) or not password or len(password) > 256:
+        return {'error': 'bad user details'}, 400
+    if '\n' in password or '\r' in password:
+        return {'error': 'password cannot contain line breaks'}, 400
+    mapping = _load_linux_users()
+    username = mapping.get(user_id)
+    created = False
+    if username:
+        try:
+            pwd.getpwnam(username)
+        except KeyError:
+            mapping.pop(user_id, None)
+            username = None
+    if not username:
+        slug = _linux_slug(name, user_id)
+        username = slug
+        n = 2
+        while True:
+            try:
+                pwd.getpwnam(username)
+                username = ('%s_%d' % (slug[:20], n))
+                n += 1
+                continue
+            except KeyError:
+                break
+        r = run(['useradd', '-m', '-s', '/bin/bash', '-c', name, username], timeout=30)
+        if r.returncode:
+            return {'error': 'could not create Linux user: ' + (r.stderr or 'useradd failed').strip()[-160:]}, 500
+        groups = ['sudo', 'audio', 'video', 'plugdev']
+        usable = []
+        for g in groups:
+            try:
+                grp.getgrnam(g)
+                usable.append(g)
+            except KeyError:
+                pass
+        if usable:
+            run(['usermod', '-aG', ','.join(usable), username], timeout=30)
+        mapping[user_id] = username
+        _save_linux_users(mapping)
+        created = True
+    r = subprocess.run(['chpasswd'], input=('%s:%s' % (username, password)).encode(),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=20)
+    if r.returncode:
+        return {'error': 'could not set Linux password: ' + (r.stderr or b'chpasswd failed').decode('utf-8', 'replace').strip()[-160:]}, 500
+    pw = pwd.getpwnam(username)
+    return {'ok': True, 'username': username, 'uid': pw.pw_uid, 'created': created}, 200
+
+
+def _identity_for(user_id):
+    pw = _linux_identity(user_id)
+    if pw is None:
+        try:
+            pw = pwd.getpwnam('nos')
+        except KeyError:
+            return None
+    return pw
+
+
+def _runtime_dir(pw):
+    path = '/run/user/%d' % pw.pw_uid
+    try:
+        os.makedirs(path, exist_ok=True)
+        os.chown(path, pw.pw_uid, pw.pw_gid)
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    return path
+
+
 def api_linux_launch(body):
     cmd = str(body.get('cmd') or '').strip()
     name = str(body.get('name') or cmd).strip()[:60] or 'Linux app'
@@ -710,21 +824,27 @@ def api_linux_launch(body):
         app_id = 'x%d' % LINUX_SEQ[0]
         port = _free_port()
         disp = ':%d' % (100 + LINUX_SEQ[0])
-        env = ['HOME=/home/nos', 'USER=nos', 'LOGNAME=nos', 'DISPLAY=' + disp,
-               'XDG_RUNTIME_DIR=/run/user/1000',
+        pw = _identity_for(body.get('user'))
+        if pw is None:
+            return {'error': 'no Linux user is available'}, 500
+        runtime = _runtime_dir(pw)
+        env = ['HOME=' + pw.pw_dir, 'USER=' + pw.pw_name, 'LOGNAME=' + pw.pw_name,
+               'DISPLAY=' + disp, 'XDG_RUNTIME_DIR=' + runtime,
                'PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin']
-        xcmd = ['runuser', '-u', 'nos', '--', 'env'] + env + [
+        xcmd = ['runuser', '-u', pw.pw_name, '--', 'env'] + env + [
             'xpra', 'start', disp, '--daemon=no',
             '--bind-tcp=127.0.0.1:%d' % port, '--tcp-auth=none', '--html=on',
             '--mdns=no', '--pulseaudio=no', '--notifications=no',
             '--start-child=' + cmd, '--exit-with-children']
         try:
             proc = subprocess.Popen(xcmd, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, start_new_session=True)
+                                    stderr=subprocess.DEVNULL, start_new_session=True,
+                                    cwd=pw.pw_dir if os.path.isdir(pw.pw_dir) else None)
         except OSError as e:
             return {'error': 'could not start xpra: ' + str(e)}, 500
         LINUX_APPS[app_id] = {'pid': proc.pid, 'port': port, 'display': disp,
-                              'cmd': cmd, 'name': name, 'proc': proc}
+                              'cmd': cmd, 'name': name, 'proc': proc,
+                              'owner': pw.pw_name}
         threading.Thread(target=_reap_linux, args=(app_id, proc), daemon=True).start()
     deadline = time.time() + 15
     while time.time() < deadline:
@@ -772,8 +892,64 @@ def api_linux_stop(app_id):
 def api_linux_list():
     with LINUX_LOCK:
         return {'apps': [{'id': k, 'name': v['name'], 'cmd': v['cmd'],
-                          'port': v['port'], 'url': 'http://127.0.0.1:%d/' % v['port']}
+                          'port': v['port'], 'url': 'http://127.0.0.1:%d/' % v['port'],
+                          'owner': v.get('owner', 'nos')}
                          for k, v in LINUX_APPS.items()]}
+
+
+def _chrome_decrypt(blob):
+    if not isinstance(blob, (bytes, bytearray)):
+        return ''
+    if not blob:
+        return ''
+    if blob[:3] not in (b'v10', b'v11'):
+        try:
+            return blob.decode('utf-8')
+        except UnicodeDecodeError:
+            return ''
+    key = hashlib.pbkdf2_hmac('sha1', b'peanuts', b'saltysalt', 1, 16).hex()
+    r = subprocess.run(['openssl', 'enc', '-d', '-aes-128-cbc', '-K', key,
+                        '-iv', '20' * 16], input=bytes(blob[3:]),
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10)
+    if r.returncode != 0:
+        return ''
+    try:
+        return r.stdout.decode('utf-8')
+    except UnicodeDecodeError:
+        return ''
+
+
+def api_passwords():
+    paths = sorted(glob.glob('/home/nos/.config/chromium/*/Login Data'))
+    out = []
+    for db in paths:
+        tmp = tempfile.mkdtemp(prefix='nos-pass-')
+        try:
+            copy = os.path.join(tmp, 'Login Data')
+            shutil.copy2(db, copy)
+            for suffix in ('-wal', '-shm'):
+                if os.path.exists(db + suffix):
+                    shutil.copy2(db + suffix, copy + suffix)
+            con = sqlite3.connect(copy)
+            con.row_factory = sqlite3.Row
+            rows = con.execute(
+                "SELECT origin_url, username_value, password_value, date_last_used "
+                "FROM logins WHERE blacklisted_by_user = 0 OR blacklisted_by_user IS NULL"
+            ).fetchall()
+            con.close()
+            for row in rows:
+                out.append({
+                    'origin': row['origin_url'] or '',
+                    'username': row['username_value'] or '',
+                    'password': _chrome_decrypt(row['password_value']),
+                    'last_used': row['date_last_used'] or 0,
+                })
+        except (OSError, sqlite3.Error):
+            pass
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    out.sort(key=lambda x: (-int(x.get('last_used') or 0), x['origin']))
+    return {'ok': True, 'passwords': out, 'profile': paths[0] if paths else ''}
 
 
 def _ver_tuple(v):
@@ -1021,23 +1197,26 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Sec-WebSocket-Accept', accept)
         self.end_headers()
         self.close_connection = True
-        try:
-            pw = pwd.getpwnam('nos')
-        except KeyError:
+        pw = _identity_for(qs.get('u', [''])[0])
+        if pw is None:
             return
         pid, fd = __import__('pty').fork()
         if pid == 0:
             try:
-                os.setgid(pw.pw_gid)
                 try:
-                    os.setgroups([])
+                    os.setgroups(os.getgrouplist(pw.pw_name, pw.pw_gid))
                 except OSError:
-                    pass
+                    try:
+                        os.setgroups([])
+                    except OSError:
+                        pass
+                os.setgid(pw.pw_gid)
                 os.setuid(pw.pw_uid)
                 os.chdir(pw.pw_dir)
                 os.environ.clear()
-                os.environ.update({'HOME': pw.pw_dir, 'USER': 'nos', 'LOGNAME': 'nos',
+                os.environ.update({'HOME': pw.pw_dir, 'USER': pw.pw_name, 'LOGNAME': pw.pw_name,
                                    'SHELL': '/bin/bash', 'TERM': 'xterm-256color',
+                                   'XDG_RUNTIME_DIR': '/run/user/%d' % pw.pw_uid,
                                    'PATH': '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
                                    'LANG': 'C.UTF-8'})
                 os.execv('/bin/bash', ['-bash'])
@@ -1148,6 +1327,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'ok': True, 'data': load_state(user)})
         if u.path == '/api/linux/list':
             return self.send_json(api_linux_list())
+        if u.path == '/api/passwords':
+            if not self.token_ok():
+                return self.send_json({'error': 'unauthorized'}, 403)
+            self.send_response(200)
+            data = json.dumps(api_passwords()).encode()
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if u.path == '/api/update/status':
             with UPDATE_LOCK:
                 st = dict(UPDATE)
@@ -1351,6 +1541,9 @@ class Handler(BaseHTTPRequestHandler):
             data[app] = bucket
             save_state(user, data)
             return self.send_json({'ok': True})
+        if u.path == '/api/linux/user':
+            res, code = api_linux_user(body)
+            return self.send_json(res, code)
         if u.path == '/api/linux/launch':
             res, code = api_linux_launch(body)
             return self.send_json(res, code)

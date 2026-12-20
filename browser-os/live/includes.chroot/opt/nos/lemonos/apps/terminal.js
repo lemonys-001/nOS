@@ -92,7 +92,9 @@
 
       function connect() {
         try {
-          ws = new WebSocket(proto + '//' + location.host + '/ws/terminal?t=' + encodeURIComponent(token || ''));
+          const s = (typeof Auth !== 'undefined' && Auth.getSession && Auth.getSession()) || null;
+          const uid = s && !s.ephemeral && s.userId && s.userId !== 'guest' ? s.userId : '';
+          ws = new WebSocket(proto + '//' + location.host + '/ws/terminal?t=' + encodeURIComponent(token || '') + '&u=' + encodeURIComponent(uid));
         } catch (e) {
           term.writeln('\x1b[31mWebSocket unavailable\x1b[0m');
           return;
