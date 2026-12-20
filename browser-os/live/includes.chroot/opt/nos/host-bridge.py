@@ -781,6 +781,8 @@ def api_linux_user(body):
     if r.returncode:
         return {'error': 'could not set Linux password: ' + (r.stderr or b'chpasswd failed').decode('utf-8', 'replace').strip()[-160:]}, 500
     pw = pwd.getpwnam(username)
+    run(['runuser', '-u', username, '--', 'mkdir', '-p'] +
+        [os.path.join(pw.pw_dir, d) for d in ('Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos')])
     return {'ok': True, 'username': username, 'uid': pw.pw_uid, 'created': created}, 200
 
 
@@ -792,6 +794,13 @@ def _identity_for(user_id):
         except KeyError:
             return None
     return pw
+
+
+def api_linux_me(user_id):
+    pw = _identity_for(user_id)
+    if pw is None:
+        return {'error': 'no session user'}, 404
+    return {'ok': True, 'user': pw.pw_name, 'home': pw.pw_dir}, 200
 
 
 def _runtime_dir(pw):
@@ -1327,6 +1336,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'ok': True, 'data': load_state(user)})
         if u.path == '/api/linux/list':
             return self.send_json(api_linux_list())
+        if u.path == '/api/linux/me':
+            res, code = api_linux_me(qs.get('u', [''])[0])
+            return self.send_json(res, code)
         if u.path == '/api/passwords':
             if not self.token_ok():
                 return self.send_json({'error': 'unauthorized'}, 403)
@@ -1464,14 +1476,13 @@ class Handler(BaseHTTPRequestHandler):
         path = safe_path(qs, DELETE_PREFIXES)
         if not path:
             return self.send_json({'error': 'forbidden'}, 403)
-        try:
-            if os.path.isdir(path) and not os.path.islink(path):
-                shutil.rmtree(path)
-            else:
-                os.remove(path)
-            return self.send_json({'ok': True})
-        except OSError as e:
-            return self.send_json({'error': str(e)}, 400)
+        pw = _identity_for(qs.get('u', [''])[0])
+        if not pw:
+            return self.send_json({'error': 'no session user'}, 404)
+        r = run(['runuser', '-u', pw.pw_name, '--', 'rm', '-rf', '--', path])
+        if r.returncode:
+            return self.send_json({'error': (r.stderr or 'delete failed').strip()[-200:]}, 400)
+        return self.send_json({'ok': True})
 
     def do_POST(self):
         u = urlparse(self.path)
@@ -1498,7 +1509,10 @@ class Handler(BaseHTTPRequestHandler):
             dest = os.path.join(parent, name)
             if os.path.exists(dest):
                 return self.send_json({'error': 'already exists'}, 409)
-            r = run(['runuser', '-u', 'nos', '--', 'mkdir', '--', dest])
+            pw = _identity_for(str(body.get('user') or ''))
+            if not pw:
+                return self.send_json({'error': 'no session user'}, 404)
+            r = run(['runuser', '-u', pw.pw_name, '--', 'mkdir', '--', dest])
             if r.returncode:
                 return self.send_json({'error': (r.stderr or 'mkdir failed').strip()[-200:]}, 400)
             return self.send_json({'ok': True, 'path': dest})

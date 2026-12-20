@@ -214,7 +214,7 @@ const UI = {
   },
 
   toast(message) {
-    if (window.WM && WM.toast) WM.toast(message);
+    if (typeof WM !== 'undefined' && WM.toast) WM.toast(message);
   },
 
   copy(text) {

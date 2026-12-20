@@ -366,6 +366,7 @@ static void activate(GtkApplication *gtkapp, gpointer user_data) {
     open_uri(&app, initial);
 
     gtk_widget_show_all(GTK_WIDGET(app.win));
+    gtk_window_present(app.win);
     gtk_widget_set_visible(app.findbar, FALSE);
     gtk_notebook_set_show_tabs(app.tabs, TRUE);
 }

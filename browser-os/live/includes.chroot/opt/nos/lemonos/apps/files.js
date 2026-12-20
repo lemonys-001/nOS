@@ -2,6 +2,13 @@
   const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>';
   const STORE = 'files';
 
+  function currentUserId() {
+    try {
+      const s = (typeof Auth !== 'undefined' && Auth.getSession && Auth.getSession()) || null;
+      return (s && s.userId) || '';
+    } catch (e) { return ''; }
+  }
+
   const docIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>';
   const sheetIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 15h16M10 4v16"/></svg>';
   const slideIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="11" rx="2"/><path d="M12 16v3M9 21h6"/></svg>';
@@ -45,10 +52,10 @@
         await Store.del(appId, item.id);
       },
       open(item) {
-        if (window.WM && APPS[appId]) WM.open(appId, { key: item.id });
+        if (typeof WM !== 'undefined' && APPS[appId]) WM.open(appId, { key: item.id });
       },
       create() {
-        if (window.WM && APPS[appId]) WM.open(appId);
+        if (typeof WM !== 'undefined' && APPS[appId]) WM.open(appId);
       }
     };
   }
@@ -122,11 +129,11 @@
         });
       },
       async rename(item, name) {
-        const r = await nosPost('/api/files/rename', { path: item.mpath, name: name });
+        const r = await nosPost('/api/files/rename', { path: item.mpath, name: name, user: currentUserId() });
         if (!r || !r.ok) UI.toast('Could not rename: ' + ((r && r.error) || 'error'));
       },
       async remove(item) {
-        await nosDelete('/api/files?path=' + encodeURIComponent(item.mpath));
+        await nosDelete('/api/files?path=' + encodeURIComponent(item.mpath) + '&u=' + encodeURIComponent(currentUserId()));
       },
       async open(item) {
         if (item.dir) {
@@ -511,7 +518,7 @@
         if (place.isApp) { place.create(); return; }
         const name = await UI.prompt('New folder name', { value: 'New folder', confirmLabel: 'Create' });
         if (!name) return;
-        const r = await nosPost('/api/files', { dir: place.path, name: name });
+        const r = await nosPost('/api/files', { dir: place.path, name: name, user: currentUserId() });
         if (!r || !r.ok) { UI.toast('Could not create folder: ' + ((r && r.error) || 'error')); return; }
         await refresh();
       });
@@ -569,6 +576,16 @@
       root.appendChild(shell);
 
       (async () => {
+        const machinePlace = placeList.find((p) => p.key === 'machine');
+        if (machinePlace && !(win.payload && win.payload.path)) {
+          try {
+            const r = await fetch('/api/linux/me?u=' + encodeURIComponent(currentUserId()));
+            if (r.ok) {
+              const me = await r.json();
+              if (me && me.home) machinePlace.path = me.home;
+            }
+          } catch (e) {}
+        }
         renderSidebar();
         updateNav();
         await refresh();

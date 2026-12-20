@@ -257,7 +257,7 @@
 
   (async function boot() {
     Auth.endSession();
-    if (window.HostState) {
+    if (typeof HostState !== 'undefined') {
       try { await HostState.hydrateUsers(); } catch (e) { /* offline */ }
     }
     const st = await nosGet('/api/status');

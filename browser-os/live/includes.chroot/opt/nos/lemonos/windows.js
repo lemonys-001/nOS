@@ -985,7 +985,7 @@ const WM = (() => {
       /* storage unavailable */
     }
     const session = Auth.getSession();
-    if (session && session.userId && window.HostState) HostState.savePrefs(session.userId, prefs);
+    if (session && session.userId && typeof HostState !== 'undefined') HostState.savePrefs(session.userId, prefs);
   }
 
   function setPref(key, value) {
@@ -1105,7 +1105,7 @@ const WM = (() => {
     els.os.hidden = false;
     els.os.classList.remove('enter');
     els.boot.hidden = false;
-    if (window.HostState && Auth.userId()) {
+    if (typeof HostState !== 'undefined' && Auth.userId()) {
       try { await HostState.hydratePrefs(Auth.userId()); } catch (e) { /* offline */ }
     }
     renderUser();
@@ -1362,6 +1362,7 @@ const WM = (() => {
       });
     });
     els.desktop.addEventListener('contextmenu', (e) => {
+      if (e.defaultPrevented) return;
       if (e.target.closest('.window, .desk-icon, .taskbar, .start-menu, .tray-menu, .ctx-menu')) return;
       e.preventDefault();
       closeStartMenu();

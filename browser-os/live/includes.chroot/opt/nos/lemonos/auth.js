@@ -276,12 +276,12 @@ const Auth = {
   async promptUsername() {
     const existing = await this.ensureUsername();
     if (existing) return existing;
-    const UI = typeof window !== 'undefined' ? window.UI : null;
-    if (!UI) return null;
-    const username = await UI.prompt('Choose a username', { placeholder: 'alice', confirmLabel: 'Claim' });
+    const ui = typeof UI !== 'undefined' ? UI : null;
+    if (!ui) return null;
+    const username = await ui.prompt('Choose a username', { placeholder: 'alice', confirmLabel: 'Claim' });
     if (!username) return null;
     const res = await this.claimUsername(username);
-    if (!res.ok) { UI.toast(res.error || 'Username unavailable'); return null; }
+    if (!res.ok) { ui.toast(res.error || 'Username unavailable'); return null; }
     return username;
   },
 
@@ -358,7 +358,7 @@ const Auth = {
     if (!users.length) this._migrateLegacy(id);
     users.push(user);
     this._saveUsers(users);
-    if (typeof window !== 'undefined' && window.HostState) HostState.pushUsers();
+    if (typeof HostState !== 'undefined') HostState.pushUsers();
     return { ok: true, user };
   },
 

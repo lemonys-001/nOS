@@ -53,6 +53,7 @@ bubblewrap
 imagemagick
 scrot
 x11-apps
+xterm
 xdotool
 libnotify-bin
 dunst

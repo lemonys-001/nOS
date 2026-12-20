@@ -184,7 +184,7 @@
       const bar = UI.el('div', 'br-launch-bar');
       const input = UI.el('input', 'br-address');
       input.type = 'text';
-      input.placeholder = 'e.g. gimp, xterm, firefox';
+      input.placeholder = 'e.g. xterm, xclock, xeyes';
       input.setAttribute('aria-label', 'Program command');
       const go = UI.el('button', 'btn', 'Launch');
       go.type = 'button';

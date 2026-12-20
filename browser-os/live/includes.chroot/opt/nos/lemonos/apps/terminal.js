@@ -53,8 +53,16 @@
       const shell = UI.el('div', 'app term-app');
       const host = UI.el('div', 'term-host');
       const status = UI.status();
-      const note = UI.el('span', 'app-status-grow', 'Host shell as nos');
+      const note = UI.el('span', 'app-status-grow', 'Host shell');
       status.appendChild(note);
+      {
+        const s0 = (typeof Auth !== 'undefined' && Auth.getSession && Auth.getSession()) || null;
+        const uid0 = s0 && !s0.ephemeral ? s0.userId : '';
+        fetch('/api/linux/me?u=' + encodeURIComponent(uid0 || ''))
+          .then((r) => r.ok ? r.json() : null)
+          .then((me) => { if (me && me.user) note.textContent = 'Host shell as ' + me.user; })
+          .catch(() => {});
+      }
       shell.append(host, status);
       root.appendChild(shell);
       win.setTitle('Terminal');

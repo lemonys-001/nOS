@@ -15,7 +15,7 @@
     ],
     url: 'https://lemonys-001.github.io/artcraft/photocraft/',
     credit: 'PhotoCraft · self-hosted · Apache-2.0',
-    note: 'Photo Editor runs PhotoCraft, a photo and raster editor. It is bundled with nOS and runs entirely in your browser. Switch the source to Photopea for PSD support.'
+    note: 'Photo Editor runs PhotoCraft, a photo and raster editor, from lemonys-001.github.io in your browser. Switch the source to Photopea for PSD support.'
   });
 
   Embed.register({
