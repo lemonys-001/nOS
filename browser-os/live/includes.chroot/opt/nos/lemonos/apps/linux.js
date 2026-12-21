@@ -172,7 +172,7 @@
       const shell = UI.el('div', 'app');
       const body = UI.el('div', 'app-scroll br-launch');
       const status = UI.status();
-      const note = UI.el('span', 'app-status-grow', 'Xpra streamed apps on this machine');
+      const note = UI.el('span', 'app-status-grow', 'Linux apps streamed on this machine');
       status.appendChild(note);
       shell.append(body, status);
       root.appendChild(shell);
@@ -180,7 +180,7 @@
 
       body.append(
         UI.el('h2', 'set-h', 'Run a Linux app'),
-        UI.el('p', 'set-hint', 'Enter a program installed on this machine. It opens in a window streamed by xpra.'));
+        UI.el('p', 'set-hint', 'Enter a program installed on this machine. It opens in a window streamed from this machine.'));
       const bar = UI.el('div', 'br-launch-bar');
       const input = UI.el('input', 'br-address');
       input.type = 'text';

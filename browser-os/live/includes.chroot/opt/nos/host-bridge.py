@@ -362,6 +362,7 @@ def close_window(pid):
 def api_storage():
     out = []
     r = run(['df', '-B1', '-x', 'tmpfs', '-x', 'devtmpfs', '-x', 'squashfs', '-x', 'overlay',
+             '-x', 'iso9660', '-x', 'udf',
              '--output=source,size,used,avail,pcent,target'])
     for line in (r.stdout or '').splitlines()[1:]:
         parts = line.split()
@@ -814,6 +815,28 @@ def _runtime_dir(pw):
     return path
 
 
+def _spawn_linux(pw, env, argv, cwd):
+    return subprocess.Popen(['runuser', '-u', pw.pw_name, '--', 'env'] + env + argv,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True, cwd=cwd)
+
+
+def _kill_linux_procs(procs):
+    for p in procs:
+        try:
+            os.killpg(p.pid, 15)
+        except OSError:
+            pass
+    for p in procs:
+        try:
+            p.wait(timeout=3)
+        except Exception:
+            try:
+                os.killpg(p.pid, 9)
+            except OSError:
+                pass
+
+
 def api_linux_launch(body):
     cmd = str(body.get('cmd') or '').strip()
     name = str(body.get('name') or cmd).strip()[:60] or 'Linux app'
@@ -824,15 +847,23 @@ def api_linux_launch(body):
     except ValueError as e:
         return {'error': 'bad command: ' + str(e)}, 400
     exe = argv[0] if argv else ''
-    if not exe or (not os.path.isabs(exe) and not shutil.which(exe)):
+    if not exe or (os.path.isabs(exe) and not os.access(exe, os.X_OK)) or \
+            (not os.path.isabs(exe) and not shutil.which(exe)):
         return {'error': 'program not found: ' + exe}, 404
-    if not shutil.which('xpra'):
-        return {'error': 'xpra is not installed on this machine'}, 501
+    for tool in ('Xvfb', 'x11vnc', 'websockify'):
+        if not shutil.which(tool):
+            return {'error': tool + ' is not installed on this machine'}, 501
+    if not os.path.isfile('/usr/share/novnc/vnc.html'):
+        return {'error': 'noVNC web files are not installed on this machine'}, 501
     with LINUX_LOCK:
         LINUX_SEQ[0] += 1
         app_id = 'x%d' % LINUX_SEQ[0]
         port = _free_port()
-        disp = ':%d' % (100 + LINUX_SEQ[0])
+        vnc_port = _free_port()
+        while vnc_port == port:
+            vnc_port = _free_port()
+        disp_num = 100 + LINUX_SEQ[0]
+        disp = ':%d' % disp_num
         pw = _identity_for(body.get('user'))
         if pw is None:
             return {'error': 'no Linux user is available'}, 500
@@ -840,45 +871,77 @@ def api_linux_launch(body):
         env = ['HOME=' + pw.pw_dir, 'USER=' + pw.pw_name, 'LOGNAME=' + pw.pw_name,
                'DISPLAY=' + disp, 'XDG_RUNTIME_DIR=' + runtime,
                'PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin']
-        xcmd = ['runuser', '-u', pw.pw_name, '--', 'env'] + env + [
-            'xpra', 'start', disp, '--daemon=no',
-            '--bind-tcp=127.0.0.1:%d' % port, '--tcp-auth=none', '--html=on',
-            '--mdns=no', '--pulseaudio=no', '--notifications=no',
-            '--start-child=' + cmd, '--exit-with-children']
+        cwd = pw.pw_dir if os.path.isdir(pw.pw_dir) else None
+        procs = []
         try:
-            proc = subprocess.Popen(xcmd, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, start_new_session=True,
-                                    cwd=pw.pw_dir if os.path.isdir(pw.pw_dir) else None)
+            xvfb = _spawn_linux(pw, env, ['Xvfb', disp, '-screen', '0', '1024x768x24',
+                                          '-nolisten', 'tcp', '-ac'], cwd)
+            procs.append(xvfb)
         except OSError as e:
-            return {'error': 'could not start xpra: ' + str(e)}, 500
-        LINUX_APPS[app_id] = {'pid': proc.pid, 'port': port, 'display': disp,
-                              'cmd': cmd, 'name': name, 'proc': proc,
+            return {'error': 'could not start Xvfb: ' + str(e)}, 500
+        sock = '/tmp/.X11-unix/X%d' % disp_num
+        deadline = time.time() + 10
+        while time.time() < deadline and not os.path.exists(sock):
+            if xvfb.poll() is not None:
+                _kill_linux_procs(procs)
+                return {'error': 'Xvfb exited before the display was ready'}, 500
+            time.sleep(0.1)
+        if not os.path.exists(sock):
+            _kill_linux_procs(procs)
+            return {'error': 'timed out waiting for the Xvfb display'}, 504
+        try:
+            procs.append(_spawn_linux(pw, env, ['x11vnc', '-display', disp,
+                                                '-rfbport', str(vnc_port), '-localhost',
+                                                '-nopw', '-forever', '-shared', '-quiet',
+                                                '-noxdamage'], cwd))
+            procs.append(_spawn_linux(pw, env, ['websockify', '--web=/usr/share/novnc',
+                                                '127.0.0.1:%d' % port, '127.0.0.1:%d' % vnc_port], cwd))
+            app = _spawn_linux(pw, env, argv, cwd)
+            procs.append(app)
+        except OSError as e:
+            _kill_linux_procs(procs)
+            return {'error': 'could not start the display bridge: ' + str(e)}, 500
+        url = ('http://127.0.0.1:%d/vnc.html?autoconnect=true&resize=scale'
+               '&reconnect=true&path=websockify' % port)
+        LINUX_APPS[app_id] = {'pid': app.pid, 'procs': procs, 'port': port,
+                              'vnc_port': vnc_port, 'display': disp,
+                              'cmd': cmd, 'name': name, 'proc': app, 'url': url,
                               'owner': pw.pw_name}
-        threading.Thread(target=_reap_linux, args=(app_id, proc), daemon=True).start()
+        threading.Thread(target=_reap_linux, args=(app_id, app), daemon=True).start()
     deadline = time.time() + 15
     while time.time() < deadline:
-        if proc.poll() is not None:
+        if any(p.poll() is not None for p in procs):
             with LINUX_LOCK:
                 LINUX_APPS.pop(app_id, None)
-            return {'error': 'xpra exited before the display was ready'}, 500
-        s = socket.socket()
-        s.settimeout(0.5)
-        try:
-            if s.connect_ex(('127.0.0.1', port)) == 0:
-                return {'ok': True, 'id': app_id, 'name': name,
-                        'url': 'http://127.0.0.1:%d/' % port, 'cmd': cmd}, 200
-        finally:
-            s.close()
+            _kill_linux_procs(procs)
+            return {'error': 'the display bridge exited before it was ready'}, 500
+        ready = True
+        for pnum in (port, vnc_port):
+            s = socket.socket()
+            s.settimeout(0.5)
+            try:
+                if s.connect_ex(('127.0.0.1', pnum)) != 0:
+                    ready = False
+            finally:
+                s.close()
+        if ready:
+            return {'ok': True, 'id': app_id, 'name': name, 'url': url, 'cmd': cmd}, 200
         time.sleep(0.3)
-    return {'error': 'timed out waiting for the xpra display'}, 504
+    with LINUX_LOCK:
+        LINUX_APPS.pop(app_id, None)
+    _kill_linux_procs(procs)
+    return {'error': 'timed out waiting for the Linux display'}, 504
 
 
 def _reap_linux(app_id, proc):
     proc.wait()
     with LINUX_LOCK:
         rec = LINUX_APPS.get(app_id)
-        if rec and rec.get('proc') is proc:
-            LINUX_APPS.pop(app_id, None)
+        if not rec or rec.get('proc') is not proc:
+            return
+        LINUX_APPS.pop(app_id, None)
+        others = [p for p in rec.get('procs', []) if p is not proc]
+    _kill_linux_procs(others)
 
 
 def api_linux_stop(app_id):
@@ -886,22 +949,16 @@ def api_linux_stop(app_id):
         rec = LINUX_APPS.pop(str(app_id or ''), None)
     if not rec:
         return {'ok': True}
-    proc = rec.get('proc')
-    try:
-        os.killpg(proc.pid, 15)
-        proc.wait(timeout=5)
-    except Exception:
-        try:
-            os.killpg(proc.pid, 9)
-        except OSError:
-            pass
+    procs = rec.get('procs') or ([rec['proc']] if rec.get('proc') else [])
+    _kill_linux_procs(procs)
     return {'ok': True}
 
 
 def api_linux_list():
     with LINUX_LOCK:
         return {'apps': [{'id': k, 'name': v['name'], 'cmd': v['cmd'],
-                          'port': v['port'], 'url': 'http://127.0.0.1:%d/' % v['port'],
+                          'port': v['port'],
+                          'url': v.get('url') or 'http://127.0.0.1:%d/' % v['port'],
                           'owner': v.get('owner', 'nos')}
                          for k, v in LINUX_APPS.items()]}
 

@@ -979,13 +979,16 @@ const WM = (() => {
   }
 
   function writePrefs(prefs) {
+    let ok = true;
     try {
       localStorage.setItem(prefsKey(), JSON.stringify(prefs));
     } catch (e) {
       /* storage unavailable */
+      ok = false;
     }
     const session = Auth.getSession();
     if (session && session.userId && typeof HostState !== 'undefined') HostState.savePrefs(session.userId, prefs);
+    return ok;
   }
 
   function setPref(key, value) {

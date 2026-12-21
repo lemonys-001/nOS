@@ -23,6 +23,22 @@ res, code = hb.api_linux_me('u_1')
 assert code == 200 and res['user'] == 'huz' and res['home'] == '/home/huz', (res, code)
 hb._identity_for = _orig_identity
 
+res, code = hb.api_linux_launch({'cmd': '', 'name': 'x'})
+assert code == 400, (res, code)
+res, code = hb.api_linux_launch({'cmd': '/definitely/missing', 'name': 'x'})
+assert code == 404, (res, code)
+_orig_which = hb.shutil.which
+hb.shutil.which = lambda name: '/usr/bin/true' if name == 'true' else None
+res, code = hb.api_linux_launch({'cmd': 'true', 'name': 'x'})
+assert code == 501 and 'Xvfb' in res['error'], (res, code)
+hb.shutil.which = _orig_which
+_orig_run = hb.run
+_seen = []
+hb.run = lambda *a, **k: (_seen.append(a[0]), type('R', (), {'stdout': 'source size used avail pcent target\n'}))[1]
+assert hb.api_storage() == {'filesystems': []}
+assert 'iso9660' in _seen[0] and 'udf' in _seen[0], _seen[0]
+hb.run = _orig_run
+
 key = hashlib.pbkdf2_hmac('sha1', b'peanuts', b'saltysalt', 1, 16).hex()
 ct = subprocess.run(['openssl', 'enc', '-aes-128-cbc', '-K', key, '-iv', '20' * 16],
                     input=b'secret-pass', stdout=subprocess.PIPE,

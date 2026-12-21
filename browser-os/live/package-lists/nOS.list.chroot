@@ -60,7 +60,11 @@ dunst
 alsa-ucm-conf
 firmware-sof-signed
 firmware-misc-nonfree
-xpra
+xvfb
+x11vnc
+novnc
+websockify
+xfonts-base
 xauth
 rsync
 plymouth
