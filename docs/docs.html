@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation — nOS</title>
+  <meta name="description" content="nOS documentation: download and boot the live ISO, install to disk, use the desktop, apps, Files, users, Linux apps, Settings, the host bridge, build from source and troubleshoot.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/favicon.svg" width="28" height="28" alt="">
+        <span>nOS</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          <span>Menu</span>
+        </button>
+        <ul id="site-menu" class="site-menu" popover="auto">
+          <li><a href="index.html">Home</a></li>
+          <li><a href="docs.html" aria-current="page">Documentation</a></li>
+          <li><a href="https://github.com/lemonys-001/nOS/releases" target="_blank" rel="noopener">Releases</a></li>
+          <li><a href="https://github.com/lemonys-001/nOS" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="wrap">
+      <div class="docs-head">
+        <h1>Documentation</h1>
+        <p>Everything you need to boot, use, install and build nOS.</p>
+        <p>Written against nOS 1.0.78. Check the <a href="https://github.com/lemonys-001/nOS/releases">releases page</a> for the newest ISO.</p>
+      </div>
+
+      <details class="toc-mobile">
+        <summary>On this page</summary>
+        <nav aria-label="Documentation sections (mobile)">
+          <p class="toc-label">Getting started</p>
+          <ul class="toc-list">
+            <li><a href="#getting-started">Getting started</a></li>
+            <li><a href="#first-boot">First boot and live session</a></li>
+            <li><a href="#install">Install to disk</a></li>
+          </ul>
+          <p class="toc-label">Using nOS</p>
+          <ul class="toc-list">
+            <li><a href="#desktop">Desktop and windows</a></li>
+            <li><a href="#apps">Apps and tools</a></li>
+            <li><a href="#files">Files and storage</a></li>
+            <li><a href="#users">Users and accounts</a></li>
+            <li><a href="#linux-apps">Linux apps</a></li>
+            <li><a href="#settings">Settings</a></li>
+            <li><a href="#terminal">Terminal and shell</a></li>
+          </ul>
+          <p class="toc-label">Reference</p>
+          <ul class="toc-list">
+            <li><a href="#host-bridge">Host bridge</a></li>
+            <li><a href="#architecture">Architecture</a></li>
+            <li><a href="#build">Build from source</a></li>
+          </ul>
+          <p class="toc-label">Help</p>
+          <ul class="toc-list">
+            <li><a href="#troubleshooting">Troubleshooting</a></li>
+            <li><a href="#faq">FAQ</a></li>
+          </ul>
+        </nav>
+      </details>
+
+      <div class="docs-layout">
+        <aside class="docs-side">
+          <nav aria-label="Documentation sections">
+            <p class="toc-label">Getting started</p>
+            <ul class="toc-list">
+              <li><a href="#getting-started">Getting started</a></li>
+              <li><a href="#first-boot">First boot and live session</a></li>
+              <li><a href="#install">Install to disk</a></li>
+            </ul>
+            <p class="toc-label">Using nOS</p>
+            <ul class="toc-list">
+              <li><a href="#desktop">Desktop and windows</a></li>
+              <li><a href="#apps">Apps and tools</a></li>
+              <li><a href="#files">Files and storage</a></li>
+              <li><a href="#users">Users and accounts</a></li>
+              <li><a href="#linux-apps">Linux apps</a></li>
+              <li><a href="#settings">Settings</a></li>
+              <li><a href="#terminal">Terminal and shell</a></li>
+            </ul>
+            <p class="toc-label">Reference</p>
+            <ul class="toc-list">
+              <li><a href="#host-bridge">Host bridge</a></li>
+              <li><a href="#architecture">Architecture</a></li>
+              <li><a href="#build">Build from source</a></li>
+            </ul>
+            <p class="toc-label">Help</p>
+            <ul class="toc-list">
+              <li><a href="#troubleshooting">Troubleshooting</a></li>
+              <li><a href="#faq">FAQ</a></li>
+            </ul>
+          </nav>
+        </aside>
+
+        <article class="doc">
+          <section id="getting-started">
+            <h2>Getting started</h2>
+            <p>nOS is a Debian 12 live system that boots into X and Chromium, then serves a full desktop shell from <code>http://127.0.0.1:8080/lemonos/index.html</code>. The shell is plain HTML, CSS and JavaScript; a local helper called the <a href="#host-bridge">host bridge</a> gives it access to the machine: files, disks, network, sound, a shell and streamed Linux windows.</p>
+            <h3>What you need</h3>
+            <ul>
+              <li>A 64-bit x86 (amd64) PC or virtual machine, booting with BIOS or UEFI. Secure Boot must be off.</li>
+              <li>At least 2 GB of RAM.</li>
+              <li>A USB drive of 2 GB or more to create install media — writing it erases the drive.</li>
+              <li>For a disk install: a disk of 6 GiB or more that can be completely erased.</li>
+              <li>Internet access for the browser, App Store, embedded web tools and updates. The local desktop and built-in apps work offline.</li>
+            </ul>
+            <h3>Download and verify</h3>
+            <p>The latest ISO and checksums are on the <a href="https://github.com/lemonys-001/nOS/releases">releases page</a>.</p>
+<pre><code>curl -LO https://github.com/lemonys-001/nOS/releases/latest/download/nOS-browser-amd64.iso
+curl -LO https://github.com/lemonys-001/nOS/releases/latest/download/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing</code></pre>
+            <h3>Write the USB drive</h3>
+            <p>On Windows use balenaEtcher or Rufus in DD mode. On Linux, identify the device with <code>lsblk</code>, double-check the name, then write the image:</p>
+<pre><code>lsblk
+sudo dd if=nOS-browser-amd64.iso of=/dev/sdX bs=4M status=progress conv=fsync</code></pre>
+            <p>Replace <code>/dev/sdX</code> with the USB drive itself, not a partition such as <code>/dev/sdX1</code>. On macOS use <code>diskutil list</code> and write to <code>/dev/rdiskN</code> (unmounted first).</p>
+            <h3>Boot the ISO</h3>
+            <p>Disable Secure Boot in firmware settings, open the one-time boot menu and select the USB drive or virtual CD-ROM. The live system boots directly to a guest desktop once Chromium starts. No login is required.</p>
+          </section>
+
+          <section id="first-boot">
+            <h2>First boot and live session</h2>
+            <p>The live ISO opens a guest session. It is deliberately temporary: signing out or reloading the desktop wipes the guest's stored files and preferences, and the next sign-in starts clean. Anything you want to keep belongs in an installed system or outside the guest's home.</p>
+            <div class="callout"><strong>Guest reset:</strong> reloading the desktop, signing out or choosing <strong>Reload desktop</strong> in the desktop context menu clears guest data under <code>lemon:local:guest:*</code>.</div>
+            <h3>Things to try</h3>
+            <ol>
+              <li>Press <kbd>Alt</kbd>+<kbd>Space</kbd> (or the <kbd>Meta</kbd> key) and open <strong>Files</strong>, <strong>Notes</strong>, <strong>Writer</strong> or <strong>Terminal</strong>.</li>
+              <li>Open <strong>Linux apps</strong>, enter <code>xterm</code> and choose <strong>Launch</strong>. A real xterm opens in a streamed window; closing the window stops it.</li>
+              <li>Right-click the desktop and choose <strong>Change wallpaper</strong>, or open <strong>Settings → Appearance</strong>, pick a gradient or your own photo, then choose <strong>Apply</strong>.</li>
+              <li>Open <strong>Settings → Network</strong> to pick a Wi-Fi network and enter its password.</li>
+              <li>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> to take a screenshot. It is saved to <code>~/Pictures/Screenshots</code>.</li>
+            </ol>
+            <h3>Try it in QEMU</h3>
+            <p>To boot the live session without touching a disk:</p>
+<pre><code>qemu-system-x86_64 -machine q35 -m 2048 -smp 4 \
+  -cdrom nOS-browser-amd64.iso -boot d</code></pre>
+            <p>To test an install as well, give the VM a disk first:</p>
+<pre><code>qemu-img create -f qcow2 nos-disk.qcow2 12G
+qemu-system-x86_64 -machine q35 -m 2048 -smp 4 \
+  -drive file=nos-disk.qcow2,if=virtio,format=qcow2 \
+  -cdrom nOS-browser-amd64.iso -boot d</code></pre>
+            <p>Without hardware acceleration (KVM) the live desktop is slow to start but behaves the same.</p>
+            <h3>Host TTY access</h3>
+            <p>If the desktop cannot be used, switch to a text console with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd>. The live system's login is user <code>nos</code>, password <code>nos</code>. For example, to configure Wi-Fi from the console run <code>sudo nmtui</code>.</p>
+          </section>
+
+          <section id="install">
+            <h2>Install to disk</h2>
+            <p>The installer writes a self-contained nOS system to one disk. It erases the entire selected disk, including any existing operating systems and data. There is no dual-boot or partition-shrinking option, so use a dedicated disk or VM disk.</p>
+            <div class="callout"><strong>Back up first.</strong> Confirm the disk name carefully. The disk nOS itself booted from is never offered.</div>
+            <ol>
+              <li>Boot the live ISO on the machine (or VM) where nOS should be installed.</li>
+              <li>Open <strong>Settings → Install</strong>.</li>
+              <li>Find the target under <strong>Choose a disk</strong>, choose <strong>Install nOS</strong> and confirm <strong>Erase and install</strong>.</li>
+              <li>Wait for the install to finish. The system writes a GPT layout with a 1 MiB BIOS boot partition, a 512 MiB EFI system partition and an ext4 root filesystem using the rest of the disk, then reboots.</li>
+              <li>On first boot, create a local account in setup. The desktop opens after setup completes.</li>
+            </ol>
+            <p>The installed system boots on BIOS and UEFI machines. Give it at least 6 GiB of disk space; more leaves room for apps, files and updates.</p>
+            <h3>Updates</h3>
+            <p>Open <strong>Settings → System</strong> and choose <strong>Check for updates</strong>. An update downloads the latest nOS image, verifies its checksum, installs it and restarts. Files in user homes stay in place. Updates are only available on an installed system, not the live ISO.</p>
+            <h3>Powerwash</h3>
+            <p><strong>Settings → System → Powerwash this PC</strong> removes every account, app setting, document and downloaded app on the machine, then restarts. This cannot be undone.</p>
+          </section>
+
+          <section id="desktop">
+            <h2>Desktop and windows</h2>
+            <p>The desktop has icons, a taskbar and windows. The taskbar holds the start button, buttons for open windows, the system tray (network, battery, sound) and the clock; its power controls restart, suspend or power off the machine.</p>
+            <figure class="shot">
+              <img src="assets/desktop.png" width="1280" height="800" loading="lazy" decoding="async" alt="The default nOS desktop with desktop icons, the taskbar and the Files app open.">
+              <figcaption>The default desktop on the 1.0.78 live ISO, with Files open.</figcaption>
+            </figure>
+            <h3>Opening apps and files</h3>
+            <ul>
+              <li>Click the start button or press <kbd>Alt</kbd>+<kbd>Space</kbd> or <kbd>Meta</kbd> to open the launcher and search apps.</li>
+              <li>Right-click the desktop for <strong>Open Files</strong>, <strong>Open Terminal</strong>, <strong>Linux apps</strong>, <strong>Change wallpaper</strong>, <strong>Display settings</strong> and <strong>Reload desktop</strong>.</li>
+              <li>Right-click a desktop icon for <strong>Open</strong>, <strong>Pin to taskbar</strong> or <strong>Remove desktop shortcut</strong>.</li>
+              <li>Drag windows by the title bar; use the title-bar controls to minimize, maximize and close. Use the taskbar to switch between open windows.</li>
+            </ul>
+            <h3>Wallpaper and accent</h3>
+            <p><strong>Settings → Appearance</strong> offers six built-in gradient wallpapers and six accent colors. Choose <strong>Change photo</strong> to pick an image from the machine — the file chooser opens on the host's filesystem and supports typing a path with <kbd>Ctrl</kbd>+<kbd>L</kbd>. Choose <strong>Reset appearance</strong> to return to defaults.</p>
+            <h3>Screenshots</h3>
+            <ul>
+              <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> — full screen.</li>
+              <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd> — a selected region.</li>
+              <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>5</kbd> — the active window.</li>
+            </ul>
+            <p>Screenshots are saved in <code>~/Pictures/Screenshots</code> for the signed-in machine user — on the live ISO that is <code>/home/nos/Pictures/Screenshots</code>.</p>
+            <h3>Locking and signing out</h3>
+            <p>The start menu includes lock and sign-out. Locking keeps the session and asks for the account password; signing out ends the session. On the guest session, signing out wipes guest data.</p>
+          </section>
+
+          <section id="apps">
+            <h2>Apps and tools</h2>
+            <p>Built-in apps live in the browser shell and keep their data per user. The <a href="https://github.com/lemonys-001/nOS">App Store</a> installs additional built-in, community and custom web apps; some catalog entries need an account or a network connection.</p>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Apps and tools">
+              <table style="--label-2: 'What it does'">
+                <thead>
+                  <tr><th scope="col">App</th><th scope="col">What it does</th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Files</th><td>Browses the machine home folder, mounted drives and browser-stored files. Upload, rename, create folders, delete and preview files.</td></tr>
+                  <tr><th scope="row">Writer</th><td>Word processor with rich text documents stored per user.</td></tr>
+                  <tr><th scope="row">Sheets</th><td>Spreadsheet workbooks with formulas and multiple sheets.</td></tr>
+                  <tr><th scope="row">Slides</th><td>Presentation editor for slide decks.</td></tr>
+                  <tr><th scope="row">Draw</th><td>Vector-style drawing and diagramming tool.</td></tr>
+                  <tr><th scope="row">Lemon Notes</th><td>Notes with attachments; notes also appear in Files.</td></tr>
+                  <tr><th scope="row">Lemon Photos</th><td>Photo library for images stored in nOS.</td></tr>
+                  <tr><th scope="row">Preview</th><td>Opens uploaded images and PDFs from Files.</td></tr>
+                  <tr><th scope="row">Photo Editor</th><td>Image editor, with Photopea available as a web-based option.</td></tr>
+                  <tr><th scope="row">Video Editor</th><td>Browser-based video editing project workspace.</td></tr>
+                  <tr><th scope="row">nOS Code</th><td>Code editor with projects, a live preview and publishing support.</td></tr>
+                  <tr><th scope="row">Terminal</th><td>Real shell on the Linux host using xterm.js over a WebSocket.</td></tr>
+                  <tr><th scope="row">nOS Calculator</th><td>Calculator app.</td></tr>
+                  <tr><th scope="row">nOS Browser</th><td>Browser window for the wider web, embedded inside the desktop.</td></tr>
+                  <tr><th scope="row">App Store</th><td>Catalog for installing built-in, community and custom web apps.</td></tr>
+                  <tr><th scope="row">Mail</th><td>Mail client for the signed-in user.</td></tr>
+                  <tr><th scope="row">LemonChat</th><td>Embedded chat web app (requires network).</td></tr>
+                  <tr><th scope="row">Passwords</th><td>Local password vault with generator; saved site logins appear here.</td></tr>
+                  <tr><th scope="row">Linux apps</th><td>Launches and manages streamed Linux programs in their own windows.</td></tr>
+                  <tr><th scope="row">ArtCraft Suite</th><td>Launcher for creative tools: PDF editing, page layout, UI design, vector work, RAW library, motion graphics, audio, CAD and more. Some tools are embedded web builds and need network.</td></tr>
+                  <tr><th scope="row">Community games</th><td>Small web games such as Lemonayd, Noise Court, OpenRadar, Panzerclash and SourBlocks, available through the catalog.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Writer, Sheets, Slides, Notes, Photos and similar local apps store their documents in the browser profile for the signed-in nOS user. Use <strong>Settings → Storage → Export JSON</strong> to back up local app data for the current user.</p>
+          </section>
+
+          <section id="files">
+            <h2>Files and storage</h2>
+            <p><strong>Files</strong> has three places in its sidebar, plus any mounted drives the bridge reports:</p>
+            <ul>
+              <li><strong>Notes</strong> — every Lemon Notes note for the signed-in user. Renaming a note here updates it in Notes, and deleting removes the note.</li>
+              <li><strong>nOS Files</strong> — files uploaded from this device into the browser's storage for the current user. Open them in Preview, rename or delete them. They live in browser storage, not in the machine's home folder.</li>
+              <li><strong>Machine</strong> — the real filesystem at <code>/home/nos</code>, reached through the host bridge. Create folders, rename, delete and preview files here; changes affect the actual Linux home directory.</li>
+              <li><strong>Mounted drives</strong> — volumes the host reports under <code>/api/storage</code> appear automatically with their mount point.</li>
+            </ul>
+            <div class="callout"><strong>Guest files are temporary.</strong> On the live ISO, nOS Files and Machine uploads are stored in the guest browser profile and are removed when the guest session resets. Files saved to the Machine home under <code>/home/nos</code> persist only for that boot unless the system is installed.</div>
+            <p><strong>Settings → Storage</strong> shows how much browser storage local app data uses for the current user, with <strong>Export JSON</strong> and <strong>Delete all data</strong> actions. Delete all data is immediate and permanent.</p>
+          </section>
+
+          <section id="users">
+            <h2>Users and accounts</h2>
+            <p>On the live ISO the session is always the ephemeral <strong>Guest</strong> account. It has no password, owns guest-scoped browser data, and is wiped on reload or sign-out.</p>
+            <p>An installed system uses local accounts. Setup on first boot asks for a name and password, creates the account and signs in. Accounts get their own desktop preferences, app documents and browser storage. The Linux side mirrors the account so Terminal, Files and Linux apps run as the matching Linux user.</p>
+            <ul>
+              <li><strong>Lock</strong> keeps the session alive and verifies the password before unlocking.</li>
+              <li><strong>Sign out</strong> ends the session and returns to the lock screen with the user list.</li>
+              <li>Browser-saved passwords used for site logins are listed in <strong>Passwords</strong>; Linux credentials saved during sign-in let the bridge run shell and Linux-app sessions without asking again.</li>
+            </ul>
+          </section>
+
+          <section id="linux-apps">
+            <h2>Linux apps</h2>
+            <p>Linux apps runs programs installed on the Linux machine and streams their windows into the desktop:</p>
+            <ol>
+              <li>Open <strong>Linux apps</strong> from the launcher or the desktop context menu.</li>
+              <li>Type a command for an installed program, such as <code>xterm</code> or <code>xeyes</code> (from <code>x11-apps</code>), and choose <strong>Launch</strong>.</li>
+              <li>A loading window appears while nOS starts the program, then the stream opens in its own nOS window.</li>
+            </ol>
+            <p>The <strong>Running</strong> list shows active streams. From there you can reopen a stream, stop it, or add a desktop shortcut for it. Closing the streamed window also stops the process and cleans up its display and VNC processes.</p>
+            <p>Programs run as the machine user (the <code>nos</code> user on the live ISO, and the installed account's matching Linux user). Only programs already installed on the machine can launch. Under the hood each session starts its own Xvfb display, x11vnc server, websockify proxy and noVNC page, all bound to loopback and torn down when the session ends.</p>
+          </section>
+
+          <section id="settings">
+            <h2>Settings</h2>
+            <p>Settings is the control panel for both the desktop shell and the Linux host.</p>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Settings sections">
+              <table style="--label-2: 'What you can change'">
+                <thead>
+                  <tr><th scope="col">Section</th><th scope="col">What you can change</th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Appearance</th><td>Built-in wallpaper gallery, a photo from the machine, accent color and <strong>Reset appearance</strong>.</td></tr>
+                  <tr><th scope="row">Display</th><td>Brightness slider and, when the host reports modes, screen resolution with <strong>Apply</strong>.</td></tr>
+                  <tr><th scope="row">Sound</th><td>Output backend status, volume slider and mute or unmute.</td></tr>
+                  <tr><th scope="row">Power</th><td>Battery status on laptops and session actions: suspend, restart and power off.</td></tr>
+                  <tr><th scope="row">Network</th><td>Wi-Fi on or off, nearby networks with signal strength, and connect with a password.</td></tr>
+                  <tr><th scope="row">Storage</th><td>Usage of local nOS app data for this user, <strong>Export JSON</strong> and <strong>Delete all data</strong>.</td></tr>
+                  <tr><th scope="row">Install</th><td>Install status and the list of disks that can be erased to install nOS.</td></tr>
+                  <tr><th scope="row">System</th><td>nOS version information, <strong>System update</strong> (check and install) and <strong>Powerwash</strong>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Some controls depend on hardware: brightness falls back to GPU gamma when no backlight device exists, volume is disabled when no audio output is detected, and resolution choices only appear if the host reports display modes. System controls are only available on the nOS desktop, not the old browser page.</p>
+          </section>
+
+          <section id="terminal">
+            <h2>Terminal and shell</h2>
+            <p><strong>Terminal</strong> is a real shell on the Linux host rendered with xterm.js. It connects over a WebSocket to the host bridge and runs as the machine user for the signed-in nOS account.</p>
+            <ul>
+              <li>Use it for ordinary Linux commands inside the machine: <code>ls</code>, <code>cd</code>, <code>cat</code>, package inspection, or starting a GUI program to see it alongside Linux apps.</li>
+              <li>Use <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> for a text console when the desktop is not usable. Live login: <code>nos</code> / <code>nos</code>.</li>
+              <li>Wi-Fi can also be configured from the console with <code>sudo nmtui</code>.</li>
+            </ul>
+            <p>The bridge service is <code>nos-bridge.service</code>; inspect it with <code>systemctl status nos-bridge</code> if the Terminal or filesystem actions stop responding.</p>
+          </section>
+
+          <section id="host-bridge">
+            <h2>Host bridge</h2>
+            <p>The host bridge is a Python HTTP and WebSocket service on <code>127.0.0.1:8080</code> that serves the desktop files and exposes the machine to the browser shell. It accepts the nOS origin only and is not designed to be exposed to a network — the desktop's browser is its client.</p>
+            <p>Representative endpoints used by the shell:</p>
+            <ul>
+              <li><strong>Machine state</strong> — <code>GET /api/status</code>, <code>/api/session</code>, <code>/api/version</code>, <code>/api/storage</code>, <code>/api/disks</code>, <code>/api/battery</code>, <code>/api/network</code>, <code>/api/display</code>, <code>/api/brightness</code>, <code>/api/volume</code>.</li>
+              <li><strong>Files</strong> — <code>GET /api/files?path=</code>, <code>GET /api/file?path=</code>, <code>POST /api/files</code>, <code>POST /api/files/rename</code>, <code>POST /api/files/mkdir</code>, <code>DELETE /api/files?path=</code>.</li>
+              <li><strong>Linux apps</strong> — <code>GET /api/linux/list</code>, <code>GET /api/linux/me</code>, <code>POST /api/linux/launch</code>, <code>POST /api/linux/stop</code>.</li>
+              <li><strong>System actions</strong> — <code>POST /api/install</code>, <code>GET /api/install/status</code>, <code>POST /api/power</code>, <code>POST /api/screenshot</code>, <code>POST /api/update/check</code>, <code>POST /api/update/install</code>, <code>POST /api/powerwash</code>.</li>
+              <li><strong>Users and prefs</strong> — <code>POST /api/users</code>, <code>POST /api/wifi/toggle</code>, <code>POST /api/wifi/connect</code>, <code>POST /api/state/&lt;user&gt;</code>.</li>
+            </ul>
+            <p>These routes are internal to nOS and may change between releases. They are documented here to explain how the desktop works, not as a stable public API.</p>
+          </section>
+
+          <section id="architecture">
+            <h2>Architecture</h2>
+            <ul>
+              <li><strong>Live image</strong> — Debian 12 live-build under <code>browser-os/live/</code>, with packages, systemd units and the nOS files in <code>includes.chroot</code>.</li>
+              <li><strong>Kiosk session</strong> — X with Openbox starts Chromium full screen at the local desktop URL, so the browser is the whole session.</li>
+              <li><strong>Desktop shell</strong> — <code>/opt/nos/lemonos/</code> contains the shell and apps: <code>windows.js</code> (window manager, taskbar, launcher, lock screen), <code>auth.js</code> (sessions and accounts), <code>apps/*.js</code> (built-in apps) and per-user storage helpers.</li>
+              <li><strong>Host bridge</strong> — <code>/opt/nos/host-bridge.py</code>, started by <code>nos-bridge.service</code>. It serves the shell, translates <code>/api/*</code> calls into Linux operations and exposes the Terminal WebSocket.</li>
+              <li><strong>Linux app pipeline</strong> — per-session Xvfb, x11vnc, websockify and noVNC processes managed by the bridge and shown in an ordinary desktop window.</li>
+              <li><strong>Installer</strong> — <code>/opt/nos/install.sh</code> partitions the chosen disk with GPT (BIOS boot + ESP + ext4 root), copies the system and installs bootloaders for BIOS and UEFI.</li>
+              <li><strong>Updates and Powerwash</strong> — bridge-driven tasks that replace the installed image or reset user data, surfaced in Settings → System.</li>
+            </ul>
+          </section>
+
+          <section id="build">
+            <h2>Build from source</h2>
+            <p>The ISO is built by Debian live-build in GitHub Actions from <code>.github/workflows/browser-os.yml</code>; you do not need a local Debian build host. Pushing changes under <code>browser-os/**</code> starts a build, and releases publish the ISO and <code>SHA256SUMS</code>.</p>
+<pre><code>git clone https://github.com/lemonys-001/nOS.git
+cd nOS
+sh browser-os/check-units.sh
+python3 browser-os/check-host-bridge.py</code></pre>
+            <ul>
+              <li><code>sh browser-os/check-units.sh</code> runs syntax checks over the shell and app scripts.</li>
+              <li><code>python3 browser-os/check-host-bridge.py</code> exercises host-bridge behaviors, including screenshot ownership and failure paths, with a self-check harness.</li>
+              <li>The <code>live-vm.yml</code> workflow boots a fresh ISO in a QEMU VM and publishes a VNC link for live testing.</li>
+              <li>This website lives under <code>docs/</code> and is deployed by the <code>pages.yml</code> workflow to GitHub Pages.</li>
+            </ul>
+          </section>
+
+          <section id="troubleshooting">
+            <h2>Troubleshooting</h2>
+            <h3>The machine does not boot the USB drive</h3>
+            <ul>
+              <li>Re-check the download with <code>sha256sum -c SHA256SUMS --ignore-missing</code>.</li>
+              <li>Write the image in DD mode (Rufus DD, balenaEtcher, or <code>dd</code>), not ISO or file-copy mode.</li>
+              <li>Disable Secure Boot and try both the UEFI and legacy BIOS boot entry for the drive.</li>
+            </ul>
+            <h3>Wi-Fi does not connect from Settings</h3>
+            <p>Open <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd>, sign in as <code>nos</code> / <code>nos</code>, run <code>sudo nmtui</code>, then return to the desktop with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F1</kbd> (or whichever console Chromium uses on that machine) and reopen Settings → Network.</p>
+            <h3>Wallpaper, notes or files disappear after reloading</h3>
+            <p>You are in the ephemeral guest session. Reloading or signing out wipes guest data by design. Install nOS to disk to keep accounts, files and preferences.</p>
+            <h3>A screenshot shortcut does nothing</h3>
+            <p>Make sure the desktop has focus and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd>, <kbd>4</kbd> or <kbd>5</kbd>. Check <code>/home/nos/Pictures/Screenshots</code> — on 1.0.78 the bridge ensures <code>~/Pictures</code> is owned by the desktop user. If the folder or files are still missing, the shortcut may be captured by another application or a remote viewer.</p>
+            <h3>A Linux app window stays blank or fails to start</h3>
+            <ul>
+              <li>Check the program exists on the machine, for example <code>which xterm</code> in Terminal.</li>
+              <li>Check the bridge: <code>systemctl status nos-bridge</code>.</li>
+              <li>Close the window and launch it again; each launch gets a fresh Xvfb display and VNC session.</li>
+            </ul>
+            <h3>The installer does not list a disk</h3>
+            <p>Only whole disks that are not the live boot medium are listed. In a VM, attach a second virtio or SCSI disk. On hardware, confirm the disk is visible in firmware and to Linux (<code>lsblk</code>).</p>
+            <h3>Updates fail</h3>
+            <p>Updates are only offered on an installed system. Check the internet connection, then try <strong>Settings → System → Check for updates</strong> again. Keep at least enough free space for a new image on the root filesystem.</p>
+          </section>
+
+          <section id="faq">
+            <h2>FAQ</h2>
+            <h3>Is nOS a Linux distribution?</h3>
+            <p>It is a Debian 12 live system with a desktop environment written for Chromium. It boots Linux and runs Linux programs; the desktop shell and built-in apps are web technology.</p>
+            <h3>Does nOS work offline?</h3>
+            <p>The local desktop, Files, Notes, Writer, Sheets, Slides and the other built-in apps work without a network. The browser, App Store, embedded community apps, Mail and LemonChat need connectivity; System updates need GitHub access.</p>
+            <h3>Can I keep my files in the live session?</h3>
+            <p>Only until the guest session resets. Reloading the desktop or signing out wipes guest storage. Install to disk for a persistent home.</p>
+            <h3>Can I dual-boot with Windows or another Linux?</h3>
+            <p>Not from the installer. It erases the entire selected disk and does not shrink existing partitions. Use a dedicated disk or install inside a VM.</p>
+            <h3>Can I run Windows applications?</h3>
+            <p>Windows binaries are not supported. You can run Linux programs through Linux apps and web apps through the browser.</p>
+            <h3>Which computers are supported?</h3>
+            <p>64-bit x86 machines with BIOS or UEFI firmware, at least 2 GB RAM and, for installing, a 6 GiB disk. Brightness, volume, battery and resolution controls depend on what the Linux kernel exposes to the host bridge.</p>
+            <h3>Do I need an account to use nOS?</h3>
+            <p>No. The live session opens as Guest automatically, and an installed system creates a local account during setup. Features that talk to online services may require their own accounts or network access.</p>
+            <h3>Where is the source?</h3>
+            <p>On <a href="https://github.com/lemonys-001/nOS">GitHub</a>, including the live-build configuration, desktop shell, host bridge, workflows and this documentation site.</p>
+          </section>
+        </article>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>nOS — a Debian-based desktop environment rendered in the browser.</p>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="https://github.com/lemonys-001/nOS/releases">Releases</a>
+        <a href="https://github.com/lemonys-001/nOS">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
