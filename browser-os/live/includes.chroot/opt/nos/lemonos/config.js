@@ -2,15 +2,6 @@ const CONFIG = {
   name: 'nOS',
   version: '1.0.0',
   tagline: 'A modular operating system that lives in your browser',
-  firebase: {
-    apiKey: 'AIzaSyDQZZXEXehppRBThmN6FEILigc20E32_tA',
-    authDomain: 'lemonos-0001.firebaseapp.com',
-    projectId: 'lemonos-0001',
-    storageBucket: 'lemonos-0001.firebasestorage.app',
-    messagingSenderId: '405036715537',
-    appId: '1:405036715537:web:e2449981b447330f0d2bb0',
-    measurementId: 'G-ZXEC7R6H8N'
-  },
   adsenseId: 'ca-pub-7923796655263508',
   adsenseSlot: '7559287123',
   apiBase: '/api/store',
