@@ -19,8 +19,13 @@
     return 'lnx_' + Math.abs(h).toString(36);
   }
 
+  let refreshRunning = null;
+
   function stopById(id) {
-    if (typeof nosPost === 'function' && id) nosPost('/api/linux/stop', { id });
+    if (typeof nosPost !== 'function' || !id) return;
+    nosPost('/api/linux/stop', { id }).then(() => {
+      if (refreshRunning) refreshRunning();
+    }).catch(() => {});
   }
 
   function openLinuxWindow(rec) {
@@ -246,6 +251,7 @@
 
       function statusNote(text) { note.textContent = text; }
 
+      refreshRunning = refresh;
       refresh();
       setTimeout(() => input.focus(), 50);
     }

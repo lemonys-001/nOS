@@ -39,6 +39,19 @@ assert hb.api_storage() == {'filesystems': []}
 assert 'iso9660' in _seen[0] and 'udf' in _seen[0], _seen[0]
 hb.run = _orig_run
 
+_orig_makedirs, _orig_chown = hb.os.makedirs, hb.os.chown
+_orig_getpwnam, _orig_xrun, _orig_exists = hb.pwd.getpwnam, hb.xrun, hb.os.path.exists
+_owned = []
+hb.os.makedirs = lambda p, exist_ok=False: None
+hb.os.chown = lambda p, u, g: _owned.append(p)
+hb.pwd.getpwnam = lambda name: type('P', (), {'pw_uid': 123, 'pw_gid': 456})()
+hb.xrun = lambda *a, **k: type('R', (), {'stderr': ''})()
+hb.os.path.exists = lambda p: False
+assert hb.api_screenshot('full')['ok'] is False
+assert '/home/nos/Pictures' in _owned and '/home/nos/Pictures/Screenshots' in _owned, _owned
+hb.os.makedirs, hb.os.chown = _orig_makedirs, _orig_chown
+hb.pwd.getpwnam, hb.xrun, hb.os.path.exists = _orig_getpwnam, _orig_xrun, _orig_exists
+
 key = hashlib.pbkdf2_hmac('sha1', b'peanuts', b'saltysalt', 1, 16).hex()
 ct = subprocess.run(['openssl', 'enc', '-aes-128-cbc', '-K', key, '-iv', '20' * 16],
                     input=b'secret-pass', stdout=subprocess.PIPE,

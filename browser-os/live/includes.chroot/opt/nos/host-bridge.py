@@ -300,10 +300,11 @@ def api_search(q, limit=40):
 def api_screenshot(mode):
     d = '/home/nos/Pictures/Screenshots'
     os.makedirs(d, exist_ok=True)
-    # created as root: hand it to the session user or scrot cannot write
+    # created as root: hand the folders to the session user or scrot cannot write
     try:
         st = pwd.getpwnam('nos')
-        os.chown(d, st.pw_uid, st.pw_gid)
+        for p in (os.path.dirname(d), d):
+            os.chown(p, st.pw_uid, st.pw_gid)
     except (KeyError, OSError):
         pass
     path = os.path.join(d, 'Screenshot-%s.png' % time.strftime('%Y%m%d-%H%M%S'))
